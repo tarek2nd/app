@@ -65,7 +65,7 @@ static VkResult createWindowImage(XWindowSwapchain* swapchain, VkFormat imageFor
     VkImageCreateInfo imageInfo = {0};
     imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     imageInfo.pNext = &externalMemoryImageInfo;
-    imageInfo.flags = VK_IMAGE_CREATE_ALIAS_BIT;
+    imageInfo.flags = 0;
     imageInfo.imageType = VK_IMAGE_TYPE_2D;
     imageInfo.format = imageFormat;
     imageInfo.extent.width = swapchain->imageSize[0];
@@ -75,7 +75,9 @@ static VkResult createWindowImage(XWindowSwapchain* swapchain, VkFormat imageFor
     imageInfo.arrayLayers = 1;
     imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
     imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
-    imageInfo.usage = imageUsage;
+    imageInfo.usage = swapchain->presentMode == VK_PRESENT_MODE_IMMEDIATE_KHR
+                      ? imageUsage
+                      : VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 
@@ -88,8 +90,11 @@ static VkResult createWindowImage(XWindowSwapchain* swapchain, VkFormat imageFor
         return result;
     }
 
+    VkAndroidHardwareBufferFormatPropertiesANDROID ahbFormatProperties = {0};
+    ahbFormatProperties.sType = VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_FORMAT_PROPERTIES_ANDROID;
     VkAndroidHardwareBufferPropertiesANDROID ahbProperties = {0};
     ahbProperties.sType = VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_PROPERTIES_ANDROID;
+    ahbProperties.pNext = &ahbFormatProperties;
     if (!vulkanWrapper.vkGetAndroidHardwareBufferPropertiesANDROID) {
         println("swapchain: vkGetAndroidHardwareBufferPropertiesANDROID is unavailable");
         return VK_ERROR_EXTENSION_NOT_PRESENT;
@@ -102,6 +107,9 @@ static VkResult createWindowImage(XWindowSwapchain* swapchain, VkFormat imageFor
     }
     println("swapchain: AHardwareBuffer Vulkan properties allocationSize=%llu memoryTypeBits=0x%x",
             (unsigned long long)ahbProperties.allocationSize, ahbProperties.memoryTypeBits);
+    println("swapchain: AHardwareBuffer format properties format=0x%x externalFormat=%llu features=0x%x",
+            ahbFormatProperties.format, (unsigned long long)ahbFormatProperties.externalFormat,
+            ahbFormatProperties.formatFeatures);
 
     VkImportAndroidHardwareBufferInfoANDROID memoryImportInfo = {0};
     memoryImportInfo.sType = VK_STRUCTURE_TYPE_IMPORT_ANDROID_HARDWARE_BUFFER_INFO_ANDROID;
