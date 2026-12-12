@@ -1270,7 +1270,7 @@ void vt_handle_vkEndCommandBuffer(VkContext* context) {
         context->inputBuffer = inputBuffer + position + HEADER_SIZE;
         HandleRequestFunc handleRequestFunc = getHandleRequestFunc(requestCode);
 
-#if DEBUG_MODE > 1
+#if VORTEK_TRACE_REQUESTS
         println("handleRequest name=%s size=%d", requestCodeToString(requestCode), size);
 #endif
 

@@ -72,7 +72,7 @@ static void* requestHandlerThread(void* param) {
             vt_send(context->clientRing, pipeline ? VK_SUCCESS : VK_NOT_READY, &pipelineId, sizeof(uint64_t));
         }
         else {
-#if DEBUG_MODE
+#if VORTEK_TRACE_REQUESTS
             println("handleRequest name=%s size=%d", requestCodeToString(requestCode), context->inputBufferSize);
 #endif
 
