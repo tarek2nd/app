@@ -50,45 +50,9 @@ static VkResult createWindowImage(XWindowSwapchain* swapchain, VkFormat imageFor
             swapchain->windowId, ahbDesc.width, ahbDesc.height, ahbDesc.layers, ahbDesc.format,
             (unsigned long long)ahbDesc.usage, ahbDesc.stride);
 
-    VkExternalFormatANDROID externalFormatAndroid = {0};
-    externalFormatAndroid.sType = VK_STRUCTURE_TYPE_EXTERNAL_FORMAT_ANDROID;
-    externalFormatAndroid.externalFormat = 0;
-
-    VkExternalMemoryImageCreateInfo externalMemoryImageInfo = {0};
-    externalMemoryImageInfo.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO;
-    externalMemoryImageInfo.pNext = &externalFormatAndroid;
-    externalMemoryImageInfo.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID;
-
+    VkResult result;
     BITMASK_UNSET(imageUsage, VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
     BITMASK_SET(imageUsage, VK_IMAGE_USAGE_TRANSFER_DST_BIT);
-
-    VkImageCreateInfo imageInfo = {0};
-    imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-    imageInfo.pNext = &externalMemoryImageInfo;
-    imageInfo.flags = 0;
-    imageInfo.imageType = VK_IMAGE_TYPE_2D;
-    imageInfo.format = imageFormat;
-    imageInfo.extent.width = swapchain->imageSize[0];
-    imageInfo.extent.height = swapchain->imageSize[1];
-    imageInfo.extent.depth = 1;
-    imageInfo.mipLevels = 1;
-    imageInfo.arrayLayers = 1;
-    imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
-    imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
-    imageInfo.usage = swapchain->presentMode == VK_PRESENT_MODE_IMMEDIATE_KHR
-                      ? imageUsage
-                      : VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-
-    VkResult result;
-    result = vulkanWrapper.vkCreateImage(swapchain->device, &imageInfo, NULL, &swapchain->windowImage);
-    if (result != VK_SUCCESS) {
-        println("swapchain: vkCreateImage(window) failed result=%d (%s) format=0x%x usage=0x%x size=%ux%u",
-                result, vortekVkResultString(result), imageInfo.format, imageInfo.usage,
-                imageInfo.extent.width, imageInfo.extent.height);
-        return result;
-    }
 
     VkAndroidHardwareBufferFormatPropertiesANDROID ahbFormatProperties = {0};
     ahbFormatProperties.sType = VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_FORMAT_PROPERTIES_ANDROID;
@@ -110,6 +74,61 @@ static VkResult createWindowImage(XWindowSwapchain* swapchain, VkFormat imageFor
     println("swapchain: AHardwareBuffer format properties format=0x%x externalFormat=%llu features=0x%x",
             ahbFormatProperties.format, (unsigned long long)ahbFormatProperties.externalFormat,
             ahbFormatProperties.formatFeatures);
+
+    VkFormat vulkanImageFormat;
+    if (ahbFormatProperties.externalFormat != 0) {
+        vulkanImageFormat = VK_FORMAT_UNDEFINED;
+        println("swapchain: creating external-format image externalFormat=%llu",
+                (unsigned long long)ahbFormatProperties.externalFormat);
+    }
+    else if (ahbFormatProperties.format != VK_FORMAT_UNDEFINED) {
+        vulkanImageFormat = ahbFormatProperties.format;
+        if (vulkanImageFormat != imageFormat) {
+            println("swapchain: requested format 0x%x differs from AHardwareBuffer format 0x%x; using AHardwareBuffer format",
+                    imageFormat, vulkanImageFormat);
+        }
+    }
+    else {
+        println("swapchain: AHardwareBuffer returned neither a Vulkan format nor an external format");
+        return VK_ERROR_FORMAT_NOT_SUPPORTED;
+    }
+
+    VkExternalFormatANDROID externalFormatAndroid = {0};
+    externalFormatAndroid.sType = VK_STRUCTURE_TYPE_EXTERNAL_FORMAT_ANDROID;
+    externalFormatAndroid.externalFormat = ahbFormatProperties.externalFormat;
+
+    VkExternalMemoryImageCreateInfo externalMemoryImageInfo = {0};
+    externalMemoryImageInfo.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO;
+    externalMemoryImageInfo.pNext = ahbFormatProperties.externalFormat != 0 ? &externalFormatAndroid : NULL;
+    externalMemoryImageInfo.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID;
+
+    VkImageCreateInfo imageInfo = {0};
+    imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    imageInfo.pNext = &externalMemoryImageInfo;
+    imageInfo.flags = 0;
+    imageInfo.imageType = VK_IMAGE_TYPE_2D;
+    imageInfo.format = vulkanImageFormat;
+    imageInfo.extent.width = swapchain->imageSize[0];
+    imageInfo.extent.height = swapchain->imageSize[1];
+    imageInfo.extent.depth = 1;
+    imageInfo.mipLevels = 1;
+    imageInfo.arrayLayers = 1;
+    imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+    imageInfo.usage = swapchain->presentMode == VK_PRESENT_MODE_IMMEDIATE_KHR
+                      ? imageUsage
+                      : VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+    result = vulkanWrapper.vkCreateImage(swapchain->device, &imageInfo, NULL, &swapchain->windowImage);
+    if (result != VK_SUCCESS) {
+        println("swapchain: vkCreateImage(window) failed result=%d (%s) format=0x%x externalFormat=%llu usage=0x%x size=%ux%u",
+                result, vortekVkResultString(result), imageInfo.format,
+                (unsigned long long)ahbFormatProperties.externalFormat, imageInfo.usage,
+                imageInfo.extent.width, imageInfo.extent.height);
+        return result;
+    }
 
     VkImportAndroidHardwareBufferInfoANDROID memoryImportInfo = {0};
     memoryImportInfo.sType = VK_STRUCTURE_TYPE_IMPORT_ANDROID_HARDWARE_BUFFER_INFO_ANDROID;
