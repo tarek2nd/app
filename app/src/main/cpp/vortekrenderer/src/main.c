@@ -45,7 +45,7 @@ Java_com_winlator_xenvironment_components_VortekRendererComponent_createVkContex
                                                                                   jobject obj,
                                                                                   jint clientFd,
                                                                                   jobject options) {
-    println("Vortek context creation requested clientFd=%d logPath=/sdcard/documentary/winlator/vortek_log.txt",
+    println("Vortek context creation requested clientFd=%d logPath=/sdcard/Documents/Winlator/vortek_log.txt",
             clientFd);
     VkContext* context = createVkContext(env, obj, clientFd, options);
     println("Vortek context creation %s context=%p", context ? "succeeded" : "failed", (void*)context);

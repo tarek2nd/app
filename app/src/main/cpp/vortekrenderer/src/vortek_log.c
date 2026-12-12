@@ -8,7 +8,7 @@
 
 #include "vortek.h"
 
-#define VORTEK_LOG_DIR "/sdcard/documentary/winlator"
+#define VORTEK_LOG_DIR "/sdcard/Documents/Winlator"
 #define VORTEK_LOG_PATH VORTEK_LOG_DIR "/vortek_log.txt"
 #define VORTEK_LOG_TAG "Vortek"
 #define VORTEK_LOG_LINE_SIZE 8192
@@ -20,7 +20,7 @@ static bool logPathErrorReported;
 static bool ensureLogDirectory(void) {
     if (logDirectoryReady) return true;
 
-    if (mkdir("/sdcard/documentary", 0775) != 0 && errno != EEXIST) return false;
+    if (mkdir("/sdcard/Documents", 0775) != 0 && errno != EEXIST) return false;
     if (mkdir(VORTEK_LOG_DIR, 0775) != 0 && errno != EEXIST) return false;
 
     struct stat status;
