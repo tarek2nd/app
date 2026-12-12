@@ -139,9 +139,8 @@ void initVulkanInstance(VkContext* context, VkInstance instance, const VkApplica
         println("vkGetPhysicalDeviceProperties2 unavailable; driver properties may be missing");
     }
     context->driverID = driverProperties.driverID;
-    println("Driver properties: id=%d name=%s info=%s version=%u",
-            driverProperties.driverID, driverProperties.driverName, driverProperties.driverInfo,
-            driverProperties.driverVersion);
+    println("Driver properties: id=%d name=%s info=%s",
+            driverProperties.driverID, driverProperties.driverName, driverProperties.driverInfo);
 
     context->hasExternalMemoryFd = isExternalMemoryHandleTypeSupported(physicalDevices[0], VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT);
     context->hasExternalMemoryDMABuf = isExternalMemoryHandleTypeSupported(physicalDevices[0], VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT);
