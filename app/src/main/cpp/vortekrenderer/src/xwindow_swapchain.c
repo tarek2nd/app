@@ -37,11 +37,18 @@ static AHardwareBuffer* getWindowHardwareBuffer(JMethods* jmethods, int windowId
 static VkResult createWindowImage(XWindowSwapchain* swapchain, VkFormat imageFormat, VkImageUsageFlags imageUsage) {
     jboolean useHALPixelFormatBGRA8888 = imageFormat == VK_FORMAT_B8G8R8A8_UNORM || imageFormat == VK_FORMAT_B8G8R8A8_SRGB;
     AHardwareBuffer* hardwareBuffer = getWindowHardwareBuffer(swapchain->jmethods, swapchain->windowId, useHALPixelFormatBGRA8888);
+    if (!hardwareBuffer) {
+        println("swapchain: no Android HardwareBuffer for window=%d format=0x%x", swapchain->windowId, imageFormat);
+        return VK_ERROR_INITIALIZATION_FAILED;
+    }
 
     AHardwareBuffer_Desc ahbDesc = {0};
     AHardwareBuffer_describe(hardwareBuffer, &ahbDesc);
     swapchain->imageSize[0] = ahbDesc.width;
     swapchain->imageSize[1] = ahbDesc.height;
+    println("swapchain: window AHardwareBuffer window=%d size=%ux%u layers=%u format=0x%x usage=0x%llx stride=%u",
+            swapchain->windowId, ahbDesc.width, ahbDesc.height, ahbDesc.layers, ahbDesc.format,
+            (unsigned long long)ahbDesc.usage, ahbDesc.stride);
 
     VkExternalFormatANDROID externalFormatAndroid = {0};
     externalFormatAndroid.sType = VK_STRUCTURE_TYPE_EXTERNAL_FORMAT_ANDROID;
@@ -74,11 +81,27 @@ static VkResult createWindowImage(XWindowSwapchain* swapchain, VkFormat imageFor
 
     VkResult result;
     result = vulkanWrapper.vkCreateImage(swapchain->device, &imageInfo, NULL, &swapchain->windowImage);
-    if (result != VK_SUCCESS) return result;
+    if (result != VK_SUCCESS) {
+        println("swapchain: vkCreateImage(window) failed result=%d (%s) format=0x%x usage=0x%x size=%ux%u",
+                result, vortekVkResultString(result), imageInfo.format, imageInfo.usage,
+                imageInfo.extent.width, imageInfo.extent.height);
+        return result;
+    }
 
     VkAndroidHardwareBufferPropertiesANDROID ahbProperties = {0};
     ahbProperties.sType = VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_PROPERTIES_ANDROID;
-    vulkanWrapper.vkGetAndroidHardwareBufferPropertiesANDROID(swapchain->device, hardwareBuffer, &ahbProperties);
+    if (!vulkanWrapper.vkGetAndroidHardwareBufferPropertiesANDROID) {
+        println("swapchain: vkGetAndroidHardwareBufferPropertiesANDROID is unavailable");
+        return VK_ERROR_EXTENSION_NOT_PRESENT;
+    }
+    result = vulkanWrapper.vkGetAndroidHardwareBufferPropertiesANDROID(swapchain->device, hardwareBuffer, &ahbProperties);
+    if (result != VK_SUCCESS) {
+        println("swapchain: vkGetAndroidHardwareBufferPropertiesANDROID failed result=%d (%s)",
+                result, vortekVkResultString(result));
+        return result;
+    }
+    println("swapchain: AHardwareBuffer Vulkan properties allocationSize=%llu memoryTypeBits=0x%x",
+            (unsigned long long)ahbProperties.allocationSize, ahbProperties.memoryTypeBits);
 
     VkImportAndroidHardwareBufferInfoANDROID memoryImportInfo = {0};
     memoryImportInfo.sType = VK_STRUCTURE_TYPE_IMPORT_ANDROID_HARDWARE_BUFFER_INFO_ANDROID;
@@ -95,11 +118,27 @@ static VkResult createWindowImage(XWindowSwapchain* swapchain, VkFormat imageFor
     memoryInfo.pNext = &memoryDedicatedInfo;
     memoryInfo.allocationSize = ahbProperties.allocationSize;
     memoryInfo.memoryTypeIndex = getMemoryTypeIndex(ahbProperties.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if ((ahbProperties.memoryTypeBits & (1u << memoryInfo.memoryTypeIndex)) == 0 ||
+        (getMemoryPropertyFlags(memoryInfo.memoryTypeIndex) & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) == 0) {
+        println("swapchain: no compatible device-local memory type bits=0x%x selected=%u flags=0x%x",
+                ahbProperties.memoryTypeBits, memoryInfo.memoryTypeIndex,
+                getMemoryPropertyFlags(memoryInfo.memoryTypeIndex));
+        return VK_ERROR_FEATURE_NOT_PRESENT;
+    }
 
     result = vulkanWrapper.vkAllocateMemory(swapchain->device, &memoryInfo, NULL, &swapchain->windowMemory);
-    if (result != VK_SUCCESS) return result;
+    if (result != VK_SUCCESS) {
+        println("swapchain: vkAllocateMemory(window AHardwareBuffer) failed result=%d (%s) size=%llu type=%u",
+                result, vortekVkResultString(result), (unsigned long long)memoryInfo.allocationSize,
+                memoryInfo.memoryTypeIndex);
+        return result;
+    }
 
     result = vulkanWrapper.vkBindImageMemory(swapchain->device, swapchain->windowImage, swapchain->windowMemory, 0);
+    if (result != VK_SUCCESS) {
+        println("swapchain: vkBindImageMemory(window AHardwareBuffer) failed result=%d (%s)",
+                result, vortekVkResultString(result));
+    }
     return result;
 }
 
@@ -125,7 +164,12 @@ static VkResult createOffscreenImage(XWindowSwapchain* swapchain, XWindowSwapcha
 
     VkResult result;
     result = vulkanWrapper.vkCreateImage(swapchain->device, &imageInfo, NULL, &swapchainImage->image);
-    if (result != VK_SUCCESS) return result;
+    if (result != VK_SUCCESS) {
+        println("swapchain: vkCreateImage(offscreen) failed result=%d (%s) format=0x%x usage=0x%x size=%ux%u",
+                result, vortekVkResultString(result), imageInfo.format, imageInfo.usage,
+                imageInfo.extent.width, imageInfo.extent.height);
+        return result;
+    }
 
     VkMemoryRequirements memReqs;
     vulkanWrapper.vkGetImageMemoryRequirements(swapchain->device, swapchainImage->image, &memReqs);
@@ -134,17 +178,37 @@ static VkResult createOffscreenImage(XWindowSwapchain* swapchain, XWindowSwapcha
     memoryInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     memoryInfo.allocationSize = memReqs.size;
     memoryInfo.memoryTypeIndex = getMemoryTypeIndex(memReqs.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if ((memReqs.memoryTypeBits & (1u << memoryInfo.memoryTypeIndex)) == 0 ||
+        (getMemoryPropertyFlags(memoryInfo.memoryTypeIndex) & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) == 0) {
+        println("swapchain: no compatible offscreen memory type bits=0x%x selected=%u flags=0x%x",
+                memReqs.memoryTypeBits, memoryInfo.memoryTypeIndex,
+                getMemoryPropertyFlags(memoryInfo.memoryTypeIndex));
+        return VK_ERROR_FEATURE_NOT_PRESENT;
+    }
 
     result = vulkanWrapper.vkAllocateMemory(swapchain->device, &memoryInfo, NULL, &swapchainImage->memory);
-    if (result != VK_SUCCESS) return result;
+    if (result != VK_SUCCESS) {
+        println("swapchain: vkAllocateMemory(offscreen) failed result=%d (%s) size=%llu type=%u",
+                result, vortekVkResultString(result), (unsigned long long)memoryInfo.allocationSize,
+                memoryInfo.memoryTypeIndex);
+        return result;
+    }
 
     result = vulkanWrapper.vkBindImageMemory(swapchain->device, swapchainImage->image, swapchainImage->memory, 0);
-    if (result != VK_SUCCESS) return result;
+    if (result != VK_SUCCESS) {
+        println("swapchain: vkBindImageMemory(offscreen) failed result=%d (%s)",
+                result, vortekVkResultString(result));
+        return result;
+    }
 
     VkFenceCreateInfo fenceInfo = {0};
     fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
     fenceInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
     result = vulkanWrapper.vkCreateFence(swapchain->device, &fenceInfo, NULL, &swapchainImage->fence);
+    if (result != VK_SUCCESS) {
+        println("swapchain: vkCreateFence(offscreen) failed result=%d (%s)",
+                result, vortekVkResultString(result));
+    }
     return result;
 }
 
@@ -171,7 +235,11 @@ static VkResult createCopyCommandBuffers(XWindowSwapchain* swapchain, uint32_t g
     commandPoolInfo.queueFamilyIndex = graphicsQueueIndex;
 
     VkResult result = vulkanWrapper.vkCreateCommandPool(swapchain->device, &commandPoolInfo, NULL, &swapchain->commandPool);
-    if (result != VK_SUCCESS) return result;
+    if (result != VK_SUCCESS) {
+        println("swapchain: vkCreateCommandPool failed result=%d (%s) queueFamily=%u",
+                result, vortekVkResultString(result), graphicsQueueIndex);
+        return result;
+    }
 
     VkCommandBufferAllocateInfo commandBufferInfo = {0};
     commandBufferInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
@@ -180,7 +248,16 @@ static VkResult createCopyCommandBuffers(XWindowSwapchain* swapchain, uint32_t g
     commandBufferInfo.commandBufferCount = swapchain->imageCount;
 
     swapchain->commandBuffers = calloc(swapchain->imageCount, sizeof(VkCommandBuffer));
+    if (!swapchain->commandBuffers) {
+        println("swapchain: host allocation failed for %u command buffers", swapchain->imageCount);
+        return VK_ERROR_OUT_OF_HOST_MEMORY;
+    }
     result = vulkanWrapper.vkAllocateCommandBuffers(swapchain->device, &commandBufferInfo, swapchain->commandBuffers);
+    if (result != VK_SUCCESS) {
+        println("swapchain: vkAllocateCommandBuffers failed result=%d (%s) count=%u",
+                result, vortekVkResultString(result), commandBufferInfo.commandBufferCount);
+        MEMFREE(swapchain->commandBuffers);
+    }
     return result;
 }
 
@@ -211,6 +288,12 @@ VkSurfaceFormatKHR* getSurfaceFormats(uint32_t* formatCount) {
     int supportedFormatCount = ARRAY_SIZE(supportedFormats);
     VkSurfaceFormatKHR* surfaceFormats = calloc(supportedFormatCount, sizeof(VkSurfaceFormatKHR));
 
+    if (!surfaceFormats) {
+        println("surfaceFormats: allocation failed");
+        if (formatCount) *formatCount = 0;
+        return NULL;
+    }
+
     if (formatCount) *formatCount = supportedFormatCount;
 
     for (int i = 0; i < supportedFormatCount; i++) {
@@ -221,22 +304,38 @@ VkSurfaceFormatKHR* getSurfaceFormats(uint32_t* formatCount) {
     return surfaceFormats;
 }
 
-XWindowSwapchain* XWindowSwapchain_create(VkDevice device, uint32_t graphicsQueueIndex, VkSwapchainCreateInfoKHR* swapchainInfo, JMethods* jmethods, int windowId) {
+XWindowSwapchain* XWindowSwapchain_create(VkDevice device, uint32_t graphicsQueueIndex, VkSwapchainCreateInfoKHR* swapchainInfo, JMethods* jmethods, int windowId, VkResult* outResult) {
+    VkResult result = VK_ERROR_OUT_OF_HOST_MEMORY;
     XWindowSwapchain* swapchain = calloc(1, sizeof(XWindowSwapchain));
+    if (!swapchain) {
+        println("swapchain: unable to allocate swapchain host object");
+        if (outResult) *outResult = result;
+        return NULL;
+    }
     swapchain->device = device;
     swapchain->windowId = windowId;
     swapchain->presentMode = swapchainInfo->presentMode;
     swapchain->imageCount = swapchainInfo->minImageCount;
     swapchain->images = calloc(swapchain->imageCount, sizeof(XWindowSwapchain_Image));
     swapchain->jmethods = jmethods;
+    if (!swapchain->images) {
+        println("swapchain: unable to allocate %u image records", swapchain->imageCount);
+        goto error;
+    }
     getWindowSize(swapchain->jmethods, windowId, swapchain->windowSize);
+    println("swapchain: create window=%d requested=%ux%u actualWindow=%dx%d format=0x%x usage=0x%x images=%u presentMode=%d",
+            windowId, swapchainInfo->imageExtent.width, swapchainInfo->imageExtent.height,
+            swapchain->windowSize[0], swapchain->windowSize[1], swapchainInfo->imageFormat,
+            swapchainInfo->imageUsage, swapchainInfo->minImageCount, swapchainInfo->presentMode);
 
-    if (createWindowImage(swapchain, swapchainInfo->imageFormat, swapchainInfo->imageUsage) != VK_SUCCESS) goto error;
-    if (createCopyCommandBuffers(swapchain, graphicsQueueIndex) != VK_SUCCESS) goto error;
+    result = createWindowImage(swapchain, swapchainInfo->imageFormat, swapchainInfo->imageUsage);
+    if (result != VK_SUCCESS) goto error;
+    result = createCopyCommandBuffers(swapchain, graphicsQueueIndex);
+    if (result != VK_SUCCESS) goto error;
 
     for (int i = 0; i < swapchain->imageCount; i++) {
         if (swapchain->presentMode != VK_PRESENT_MODE_IMMEDIATE_KHR) {
-            VkResult result = createOffscreenImage(swapchain, &swapchain->images[i], swapchainInfo->imageFormat, swapchainInfo->imageUsage);
+            result = createOffscreenImage(swapchain, &swapchain->images[i], swapchainInfo->imageFormat, swapchainInfo->imageUsage);
             if (result != VK_SUCCESS) goto error;
         }
         else {
@@ -246,10 +345,13 @@ XWindowSwapchain* XWindowSwapchain_create(VkDevice device, uint32_t graphicsQueu
     }
 
     vulkanWrapper.vkGetDeviceQueue(device, graphicsQueueIndex, 0, &swapchain->queue);
+    if (outResult) *outResult = VK_SUCCESS;
     return swapchain;
 
 error:
+    println("swapchain: creation failed result=%d (%s)", result, vortekVkResultString(result));
     XWindowSwapchain_destroy(device, swapchain);
+    if (outResult) *outResult = result;
     return NULL;
 }
 
@@ -275,7 +377,7 @@ void XWindowSwapchain_destroy(VkDevice device, XWindowSwapchain* swapchain) {
         swapchain->commandPool = NULL;
     }
 
-    for (int i = 0; i < swapchain->imageCount; i++) {
+    for (int i = 0; swapchain->images && i < swapchain->imageCount; i++) {
         XWindowSwapchain_Image* swapchainImage = &swapchain->images[i];
 
         if (swapchain->presentMode != VK_PRESENT_MODE_IMMEDIATE_KHR) {

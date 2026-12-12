@@ -16,6 +16,10 @@ static VkBool32 debugReportCallback(VkDebugReportFlagsEXT flags, VkDebugReportOb
 #endif
 
 static bool isExternalMemoryHandleTypeSupported(VkPhysicalDevice physicalDevice, VkExternalMemoryHandleTypeFlagBits handleType) {
+    if (!vulkanWrapper.vkGetPhysicalDeviceExternalBufferProperties) {
+        println("External memory query unavailable for handleType=0x%x", handleType);
+        return false;
+    }
     VkPhysicalDeviceExternalBufferInfo bufferInfo = {0};
     bufferInfo.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_BUFFER_INFO;
     bufferInfo.handleType = handleType;
@@ -25,8 +29,12 @@ static bool isExternalMemoryHandleTypeSupported(VkPhysicalDevice physicalDevice,
     vulkanWrapper.vkGetPhysicalDeviceExternalBufferProperties(physicalDevice, &bufferInfo, &bufferProperties);
     VkExternalMemoryProperties* memoryProperties = &bufferProperties.externalMemoryProperties;
 
-    return (memoryProperties->externalMemoryFeatures & (VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT | VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT)) != 0 &&
-           (memoryProperties->compatibleHandleTypes & handleType) != 0;
+    bool supported = (memoryProperties->externalMemoryFeatures & (VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT | VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT)) != 0 &&
+                    (memoryProperties->compatibleHandleTypes & handleType) != 0;
+    println("External memory handleType=0x%x features=0x%x compatible=0x%x exportFromImported=0x%x supported=%d",
+            handleType, memoryProperties->externalMemoryFeatures, memoryProperties->compatibleHandleTypes,
+            memoryProperties->exportFromImportedHandleTypes, supported);
+    return supported;
 }
 
 static void setupExposedDeviceExtensions(VkContext* context) {
@@ -67,22 +75,55 @@ void initVulkanInstance(VkContext* context, VkInstance instance, const VkApplica
 
     uint32_t physicalDeviceCount = 1;
     result = vulkanWrapper.vkEnumeratePhysicalDevices(instance, &physicalDeviceCount, NULL);
-    if (result != VK_SUCCESS) return;
+    if (result != VK_SUCCESS) {
+        println("vkEnumeratePhysicalDevices(count) failed result=%d (%s)",
+                result, vortekVkResultString(result));
+        return;
+    }
+    println("Vulkan instance initialized, physicalDeviceCount=%u", physicalDeviceCount);
+    if (physicalDeviceCount == 0) return;
 
     VkPhysicalDevice physicalDevices[physicalDeviceCount];
     result = vulkanWrapper.vkEnumeratePhysicalDevices(instance, &physicalDeviceCount, physicalDevices);
-    if (result != VK_SUCCESS || physicalDeviceCount == 0) return;
+    if (result != VK_SUCCESS || physicalDeviceCount == 0) {
+        println("vkEnumeratePhysicalDevices(list) failed result=%d (%s) count=%u",
+                result, vortekVkResultString(result), physicalDeviceCount);
+        return;
+    }
+
+    VkPhysicalDeviceProperties physicalDeviceProperties = {0};
+    vulkanWrapper.vkGetPhysicalDeviceProperties(physicalDevices[0], &physicalDeviceProperties);
+    println("Physical device: name=%s vendor=0x%x device=0x%x api=%u.%u.%u driverVersion=%u",
+            physicalDeviceProperties.deviceName, physicalDeviceProperties.vendorID,
+            physicalDeviceProperties.deviceID, VK_VERSION_MAJOR(physicalDeviceProperties.apiVersion),
+            VK_VERSION_MINOR(physicalDeviceProperties.apiVersion), VK_VERSION_PATCH(physicalDeviceProperties.apiVersion),
+            physicalDeviceProperties.driverVersion);
 
     if (deviceMemoryInfo.memoryTypeCount == 0) {
         VkPhysicalDeviceMemoryProperties memoryProperties;
         vulkanWrapper.vkGetPhysicalDeviceMemoryProperties(physicalDevices[0], &memoryProperties);
 
         deviceMemoryInfo.memoryTypes = malloc(memoryProperties.memoryTypeCount * sizeof(VkMemoryType));
+        if (!deviceMemoryInfo.memoryTypes) {
+            println("Unable to allocate memory-type diagnostics for %u Vulkan memory types",
+                    memoryProperties.memoryTypeCount);
+            return;
+        }
         memcpy(deviceMemoryInfo.memoryTypes, memoryProperties.memoryTypes, memoryProperties.memoryTypeCount * sizeof(VkMemoryType));
         deviceMemoryInfo.memoryTypeCount = memoryProperties.memoryTypeCount;
 
         VkDeviceSize maxHeapSize = 0;
-        for (int i = 0; i < memoryProperties.memoryHeapCount; i++) maxHeapSize = MAX(maxHeapSize, memoryProperties.memoryHeaps[i].size);
+        for (uint32_t i = 0; i < memoryProperties.memoryHeapCount; i++) {
+            println("Memory heap[%u]: size=%llu flags=0x%x", i,
+                    (unsigned long long)memoryProperties.memoryHeaps[i].size,
+                    memoryProperties.memoryHeaps[i].flags);
+            maxHeapSize = MAX(maxHeapSize, memoryProperties.memoryHeaps[i].size);
+        }
+        for (uint32_t i = 0; i < memoryProperties.memoryTypeCount; i++) {
+            println("Memory type[%u]: heap=%u flags=0x%x", i,
+                    memoryProperties.memoryTypes[i].heapIndex,
+                    memoryProperties.memoryTypes[i].propertyFlags);
+        }
         deviceMemoryInfo.maxAllocationSize = maxHeapSize * 2 / 3;
     }
 
@@ -91,11 +132,21 @@ void initVulkanInstance(VkContext* context, VkInstance instance, const VkApplica
     VkPhysicalDeviceProperties2 properties2 = {0};
     properties2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
     properties2.pNext = &driverProperties;
-    vulkanWrapper.vkGetPhysicalDeviceProperties2(physicalDevices[0], &properties2);
+    if (vulkanWrapper.vkGetPhysicalDeviceProperties2) {
+        vulkanWrapper.vkGetPhysicalDeviceProperties2(physicalDevices[0], &properties2);
+    }
+    else {
+        println("vkGetPhysicalDeviceProperties2 unavailable; driver properties may be missing");
+    }
     context->driverID = driverProperties.driverID;
+    println("Driver properties: id=%d name=%s info=%s version=%u",
+            driverProperties.driverID, driverProperties.driverName, driverProperties.driverInfo,
+            driverProperties.driverVersion);
 
     context->hasExternalMemoryFd = isExternalMemoryHandleTypeSupported(physicalDevices[0], VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT);
     context->hasExternalMemoryDMABuf = isExternalMemoryHandleTypeSupported(physicalDevices[0], VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT);
+    println("External memory support: opaqueFd=%d dmaBuf=%d driverID=%d",
+            context->hasExternalMemoryFd, context->hasExternalMemoryDMABuf, context->driverID);
 
     if (applicationInfo) {
         if (applicationInfo->pEngineName) {
@@ -136,15 +187,27 @@ void initVulkanDevice(VkContext* context, VkPhysicalDevice physicalDevice, VkDev
     vulkanWrapper.vkGetPhysicalDeviceQueueFamilyProperties(physicalDevice, &queueFamilyCount, queueFamilies);
 
     context->graphicsQueueIndex = 0;
+    bool foundGraphicsQueue = false;
     for (uint32_t i = 0; i < queueFamilyCount; i++) {
-        if (queueFamilies[i].queueCount > 0 && (queueFamilies[i].queueFlags & VK_QUEUE_GRAPHICS_BIT)) {
+        println("Queue family[%u]: count=%u flags=0x%x timestampValidBits=%u",
+                i, queueFamilies[i].queueCount, queueFamilies[i].queueFlags,
+                queueFamilies[i].timestampValidBits);
+        if (!foundGraphicsQueue && queueFamilies[i].queueCount > 0 &&
+            (queueFamilies[i].queueFlags & VK_QUEUE_GRAPHICS_BIT)) {
             context->graphicsQueueIndex = i;
-            break;
+            foundGraphicsQueue = true;
         }
+    }
+    if (!foundGraphicsQueue) {
+        println("No graphics queue family found; defaulting to queue family 0");
     }
 
     VkPhysicalDeviceFeatures supportedFeatures = {0};
     vulkanWrapper.vkGetPhysicalDeviceFeatures(physicalDevice, &supportedFeatures);
+    println("Device features: robustBufferAccess=%u geometryShader=%u tessellationShader=%u samplerAnisotropy=%u textureCompressionBC=%u",
+            supportedFeatures.robustBufferAccess, supportedFeatures.geometryShader,
+            supportedFeatures.tessellationShader, supportedFeatures.samplerAnisotropy,
+            supportedFeatures.textureCompressionBC);
 
     if (!context->textureDecoder) context->textureDecoder = TextureDecoder_create(context, physicalDevice, device, &supportedFeatures);
     if (!context->shaderInspector) context->shaderInspector = ShaderInspector_create(context, physicalDevice, &supportedFeatures);

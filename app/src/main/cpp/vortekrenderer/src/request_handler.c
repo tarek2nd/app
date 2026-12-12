@@ -8,6 +8,11 @@
 void vt_handle_vkCreateInstance(VkContext* context) {
     VkInstanceCreateInfo createInfo = {0};
     vt_unserialize_vkCreateInstance(&createInfo, NULL, NULL, context->inputBuffer, &context->memoryPool);
+    println("vkCreateInstance: app=%s engine=%s apiVersion=%u requestedExtensions=%u",
+            createInfo.pApplicationInfo && createInfo.pApplicationInfo->pApplicationName ? createInfo.pApplicationInfo->pApplicationName : "(null)",
+            createInfo.pApplicationInfo && createInfo.pApplicationInfo->pEngineName ? createInfo.pApplicationInfo->pEngineName : "(null)",
+            createInfo.pApplicationInfo ? createInfo.pApplicationInfo->apiVersion : 0,
+            createInfo.enabledExtensionCount);
 
     const char* skipExtensions[] = {"VK_KHR_surface", "VK_KHR_xlib_surface"};
 
@@ -23,9 +28,19 @@ void vt_handle_vkCreateInstance(VkContext* context) {
     injectExtensions(context, (char***)&createInfo.ppEnabledExtensionNames, &createInfo.enabledExtensionCount,
                      extraExtensions, ARRAY_SIZE(extraExtensions),
                      skipExtensions, ARRAY_SIZE(skipExtensions));
+    for (uint32_t i = 0; i < createInfo.enabledExtensionCount; i++) {
+        println("vkCreateInstance: enabled extension[%u]=%s", i, createInfo.ppEnabledExtensionNames[i]);
+    }
 
-    VkInstance instance;
-    VkResult result = vulkanWrapper.vkCreateInstance(&createInfo, NULL, &instance);
+    VkInstance instance = VK_NULL_HANDLE;
+    VkResult result;
+    if (!vulkanWrapper.vkCreateInstance || !vulkanWrapper.vkGetInstanceProcAddr ||
+        !vulkanWrapper.vkGetDeviceProcAddr) {
+        result = VK_ERROR_INITIALIZATION_FAILED;
+        println("vkCreateInstance: Vulkan loader entry points are unavailable");
+    }
+    else result = vulkanWrapper.vkCreateInstance(&createInfo, NULL, &instance);
+    println("vkCreateInstance: result=%d (%s)", result, vortekVkResultString(result));
     if (result == VK_SUCCESS) initVulkanInstance(context, instance, createInfo.pApplicationInfo);
 
     VT_SERIALIZE_CMD(VkInstance, instance);
@@ -156,6 +171,9 @@ void vt_handle_vkCreateDevice(VkContext* context) {
     VkDeviceCreateInfo createInfo = {0};
     vt_unserialize_vkCreateDevice((VkPhysicalDevice)&physicalDeviceId, &createInfo, NULL, NULL, context->inputBuffer, &context->memoryPool);
     VkPhysicalDevice physicalDevice = VkObject_fromId(physicalDeviceId);
+    println("vkCreateDevice: physicalDevice=%p queues=%u requestedExtensions=%u enabledFeatures=%p",
+            (void*)physicalDevice, createInfo.queueCreateInfoCount, createInfo.enabledExtensionCount,
+            (void*)createInfo.pEnabledFeatures);
 
     disableUnsupportedDeviceFeatures(physicalDevice, &createInfo);
 
@@ -163,9 +181,13 @@ void vt_handle_vkCreateDevice(VkContext* context) {
     injectExtensions(context, (char***)&createInfo.ppEnabledExtensionNames, &createInfo.enabledExtensionCount,
                      extraExtensions, ARRAY_SIZE(extraExtensions),
                      globalImplementedDeviceExtensions, ARRAY_SIZE(globalImplementedDeviceExtensions));
+    for (uint32_t i = 0; i < createInfo.enabledExtensionCount; i++) {
+        println("vkCreateDevice: enabled extension[%u]=%s", i, createInfo.ppEnabledExtensionNames[i]);
+    }
 
-    VkDevice device;
+    VkDevice device = VK_NULL_HANDLE;
     VkResult result = vulkanWrapper.vkCreateDevice(physicalDevice, &createInfo, NULL, &device);
+    println("vkCreateDevice: result=%d (%s)", result, vortekVkResultString(result));
     if (result == VK_SUCCESS) initVulkanDevice(context, physicalDevice, device);
 
     VT_SERIALIZE_CMD(VkDevice, device);
@@ -293,8 +315,15 @@ void vt_handle_vkAllocateMemory(VkContext* context) {
     vt_unserialize_vkAllocateMemory((VkDevice)&deviceId, &allocateInfo, NULL, NULL, context->inputBuffer, &context->memoryPool);
     VkDevice device = VkObject_fromId(deviceId);
 
+    println("vkAllocateMemory: size=%llu memoryType=%u pNext=%p",
+            (unsigned long long)allocateInfo.allocationSize, allocateInfo.memoryTypeIndex, (void*)allocateInfo.pNext);
     ResourceMemory* resourceMemory = ResourceMemory_allocate(context, device, &allocateInfo);
     VkResult result = resourceMemory ? VK_SUCCESS : VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    if (result != VK_SUCCESS) {
+        println("vkAllocateMemory: failed size=%llu memoryType=%u result=%d (%s)",
+                (unsigned long long)allocateInfo.allocationSize, allocateInfo.memoryTypeIndex,
+                result, vortekVkResultString(result));
+    }
 
     if (result == VK_SUCCESS) {
         VT_SERIALIZE_CMD(VkDeviceMemory, VT_PTR_TO_NDHANDLE(VkDeviceMemory, resourceMemory));
@@ -1241,7 +1270,7 @@ void vt_handle_vkEndCommandBuffer(VkContext* context) {
         context->inputBuffer = inputBuffer + position + HEADER_SIZE;
         HandleRequestFunc handleRequestFunc = getHandleRequestFunc(requestCode);
 
-#if DEBUG_MODE
+#if DEBUG_MODE > 1
         println("handleRequest name=%s size=%d", requestCodeToString(requestCode), size);
 #endif
 
@@ -1923,6 +1952,11 @@ void vt_handle_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(VkContext* context) {
 
     short windowSize[2];
     getWindowSize(&context->jmethods, windowId, windowSize);
+    if (context->presentMode >= ARRAY_SIZE(supportedPresentModes)) {
+        println("surfaceCapabilities: invalid configured presentMode index=%u", context->presentMode);
+        vt_send(context->clientRing, VK_ERROR_INITIALIZATION_FAILED, NULL, 0);
+        return;
+    }
     VkExtent2D extent = {windowSize[0], windowSize[1]};
     VkPresentModeKHR presentMode = supportedPresentModes[context->presentMode];
 
@@ -1943,6 +1977,10 @@ void vt_handle_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(VkContext* context) {
                                               VK_IMAGE_USAGE_STORAGE_BIT |
                                               VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
                                               VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;
+    println("surfaceCapabilities: window=%llu extent=%ux%u images=%u..%u presentMode=%d usage=0x%x alpha=0x%x",
+            (unsigned long long)windowId, extent.width, extent.height,
+            surfaceCapabilities.minImageCount, surfaceCapabilities.maxImageCount, presentMode,
+            surfaceCapabilities.supportedUsageFlags, surfaceCapabilities.supportedCompositeAlpha);
 
     VT_SERIALIZE_CMD(VkSurfaceCapabilitiesKHR, &surfaceCapabilities);
     vt_send(context->clientRing, VK_SUCCESS, outputBuffer, bufferSize);
@@ -1954,8 +1992,18 @@ void vt_handle_vkGetPhysicalDeviceSurfaceFormatsKHR(VkContext* context) {
 
     vt_unserialize_vkGetPhysicalDeviceSurfaceFormatsKHR((VkPhysicalDevice)&physicalDeviceId, VK_NULL_HANDLE, &surfaceFormatCount, NULL, context->inputBuffer, &context->memoryPool);
 
-    VkSurfaceFormatKHR* surfaceFormats = surfaceFormatCount > 0 ? getSurfaceFormats(&surfaceFormatCount) : NULL;
-    if (surfaceFormatCount == 0) getSurfaceFormats(&surfaceFormatCount);
+    VkSurfaceFormatKHR* surfaceFormats = NULL;
+    if (surfaceFormatCount > 0) {
+        surfaceFormats = getSurfaceFormats(&surfaceFormatCount);
+    }
+    else {
+        VkSurfaceFormatKHR* availableFormats = getSurfaceFormats(&surfaceFormatCount);
+        MEMFREE(availableFormats);
+    }
+    for (uint32_t i = 0; i < surfaceFormatCount && surfaceFormats; i++) {
+        println("surfaceFormats: format[%u]=0x%x colorSpace=0x%x",
+                i, surfaceFormats[i].format, surfaceFormats[i].colorSpace);
+    }
 
     VT_SERIALIZE_CMD(vkGetPhysicalDeviceSurfaceFormatsKHR, VK_NULL_HANDLE, VK_NULL_HANDLE, &surfaceFormatCount, surfaceFormats);
     vt_send(context->clientRing, VK_SUCCESS, outputBuffer, bufferSize);
@@ -1988,16 +2036,35 @@ void vt_handle_vkCreateSwapchainKHR(VkContext* context) {
     VkResult result = VK_SUCCESS;
     short windowSize[2];
     getWindowSize(&context->jmethods, windowId, windowSize);
+    VkPresentModeKHR requestedPresentMode = createInfo.presentMode;
+    if (context->presentMode >= ARRAY_SIZE(supportedPresentModes)) {
+        result = VK_ERROR_INITIALIZATION_FAILED;
+        println("vkCreateSwapchainKHR: invalid configured presentMode index=%u", context->presentMode);
+        VT_SERIALIZE_CMD(VkSwapchainKHR, VT_PTR_TO_NDHANDLE(VkSwapchainKHR, NULL));
+        vt_send(context->clientRing, result, outputBuffer, bufferSize);
+        return;
+    }
     createInfo.presentMode = supportedPresentModes[context->presentMode];
 
     RingBuffer_unsetStatus(context->clientRing, SWAPCHAIN_STATUS_SUBOPTIMAL);
+    println("vkCreateSwapchainKHR: window=%llu extent=%ux%u windowSize=%dx%d format=0x%x usage=0x%x images=%u requestedMode=%d selectedMode=%d transform=0x%x alpha=0x%x",
+            (unsigned long long)windowId, createInfo.imageExtent.width, createInfo.imageExtent.height,
+            windowSize[0], windowSize[1], createInfo.imageFormat, createInfo.imageUsage,
+            createInfo.minImageCount, requestedPresentMode, createInfo.presentMode,
+            createInfo.preTransform, createInfo.compositeAlpha);
 
     XWindowSwapchain* swapchain = NULL;
     if (createInfo.imageExtent.width == windowSize[0] && createInfo.imageExtent.height == windowSize[1]) {
-        swapchain = XWindowSwapchain_create(device, context->graphicsQueueIndex, &createInfo, &context->jmethods, windowId);
-        if (!swapchain) result = VK_ERROR_INITIALIZATION_FAILED;
+        swapchain = XWindowSwapchain_create(device, context->graphicsQueueIndex, &createInfo,
+                                            &context->jmethods, windowId, &result);
     }
-    else result = VK_ERROR_SURFACE_LOST_KHR;
+    else {
+        result = VK_ERROR_SURFACE_LOST_KHR;
+        println("vkCreateSwapchainKHR: extent mismatch, result=%d (%s)",
+                result, vortekVkResultString(result));
+    }
+
+    println("vkCreateSwapchainKHR: final result=%d (%s)", result, vortekVkResultString(result));
 
     VT_SERIALIZE_CMD(VkSwapchainKHR, VT_PTR_TO_NDHANDLE(VkSwapchainKHR, swapchain));
     vt_send(context->clientRing, result, outputBuffer, bufferSize);

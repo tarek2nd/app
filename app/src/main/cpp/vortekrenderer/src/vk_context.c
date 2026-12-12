@@ -1,3 +1,5 @@
+#include <errno.h>
+
 #include "vk_context.h"
 #include "vulkan_helper.h"
 #include "request_handler.h"
@@ -96,35 +98,92 @@ static void* requestHandlerThread(void* param) {
 
 static bool setupRingBuffers(VkContext* context) {
     int shmFds[2 + RING_POOL_ARRAY_LEN];
+    for (int i = 0; i < ARRAY_SIZE(shmFds); i++) shmFds[i] = -1;
+
     shmFds[0] = ashmemCreateRegion("vt-server-ring", RingBuffer_getSHMemSize(SERVER_RING_BUFFER_SIZE));
+    if (shmFds[0] < 0) {
+        println("ringBuffers: failed to create server shared memory: %s", strerror(errno));
+        goto error;
+    }
     shmFds[1] = ashmemCreateRegion("vt-client-ring", RingBuffer_getSHMemSize(CLIENT_RING_BUFFER_SIZE));
+    if (shmFds[1] < 0) {
+        println("ringBuffers: failed to create client shared memory: %s", strerror(errno));
+        goto error;
+    }
 
     context->serverRing = RingBuffer_create(shmFds[0], SERVER_RING_BUFFER_SIZE);
-    if (!context->serverRing) return false;
+    if (!context->serverRing) {
+        println("ringBuffers: failed to map server ring buffer");
+        goto error;
+    }
 
     context->clientRing = RingBuffer_create(shmFds[1], CLIENT_RING_BUFFER_SIZE);
-    if (!context->clientRing) return false;
+    if (!context->clientRing) {
+        println("ringBuffers: failed to map client ring buffer");
+        goto error;
+    }
 
     for (int i = 0; i < RING_POOL_ARRAY_LEN; i++) {
         shmFds[2+i] = ashmemCreateRegion("vt-ring-pool", RingBuffer_getSHMemSize(RING_POOL_BUFFER_SIZE));
+        if (shmFds[2+i] < 0) {
+            println("ringBuffers: failed to create ring-pool shared memory index=%d: %s", i, strerror(errno));
+            goto error;
+        }
         context->ringPool[i].ring = RingBuffer_create(shmFds[2+i], RING_POOL_BUFFER_SIZE);
+        if (!context->ringPool[i].ring) {
+            println("ringBuffers: failed to map ring-pool buffer index=%d", i);
+            goto error;
+        }
         context->ringPool[i].ring->useSemaphores = true;
         context->ringPool[i].acquired = false;
-        if (!context->ringPool[i].ring) return false;
     }
 
     int result = send_fds(context->clientFd, shmFds, ARRAY_SIZE(shmFds), NULL, 0);
-    for (int i = 0; i < ARRAY_SIZE(shmFds); i++) close(shmFds[i]);
-    if (result < 0) return false;
+    if (result < 0) {
+        println("ringBuffers: send_fds failed: %s", strerror(errno));
+        goto error;
+    }
 
-    pthread_create(&context->requestHandlerThread, NULL, requestHandlerThread, context);
+    for (int i = 0; i < ARRAY_SIZE(shmFds); i++) {
+        close(shmFds[i]);
+        shmFds[i] = -1;
+    }
+
+    result = pthread_create(&context->requestHandlerThread, NULL, requestHandlerThread, context);
+    if (result != 0) {
+        context->requestHandlerThread = 0;
+        println("ringBuffers: request handler thread creation failed: %s", strerror(result));
+        goto error;
+    }
     return true;
+
+error:
+    for (int i = 0; i < ARRAY_SIZE(shmFds); i++) {
+        if (shmFds[i] >= 0) close(shmFds[i]);
+    }
+    RingBuffer_free(context->serverRing);
+    RingBuffer_free(context->clientRing);
+    context->serverRing = NULL;
+    context->clientRing = NULL;
+    for (int i = 0; i < RING_POOL_ARRAY_LEN; i++) {
+        RingBuffer_free(context->ringPool[i].ring);
+        context->ringPool[i].ring = NULL;
+    }
+    return false;
 }
 
 VkContext* createVkContext(JNIEnv* env, jobject obj, int clientFd, jobject options) {
+    if (!options) {
+        println("Vortek context creation failed: renderer options are null");
+        return NULL;
+    }
     jobjectArray exposedDeviceExtensions = getJFieldByName(env, options, "exposedDeviceExtensions", JSIGNATURE_ARRAY_STRING).l;
 
     VkContext* context = calloc(1, sizeof(VkContext));
+    if (!context) {
+        println("Vortek context creation failed: host allocation failed");
+        return NULL;
+    }
     context->clientFd = clientFd;
     context->vkMaxVersion = getJFieldByName(env, options, "vkMaxVersion", "I").i;
     context->maxDeviceMemory = getJFieldByName(env, options, "maxDeviceMemory", "S").s;
@@ -134,6 +193,11 @@ VkContext* createVkContext(JNIEnv* env, jobject obj, int clientFd, jobject optio
     context->exposedDeviceExtensions = jstringArrayToCharArray(env, exposedDeviceExtensions);
     context->maxFramerate = getJFieldByName(env, options, "maxFramerate", "S").s;
     context->asyncPipelineCreation = getJFieldByName(env, options, "asyncPipelineCreation", "Z").b;
+    println("Vortek options: vkMaxVersion=%d maxDeviceMemory=%d imageCacheSize=%d resourceMemoryType=%u presentMode=%u maxFramerate=%u asyncPipelineCreation=%d exposedExtensions=%d",
+            context->vkMaxVersion, context->maxDeviceMemory, context->imageCacheSize,
+            context->resourceMemoryType, context->presentMode, context->maxFramerate,
+            context->asyncPipelineCreation,
+            context->exposedDeviceExtensions ? context->exposedDeviceExtensions->size : 0);
 
     if (context->maxFramerate > 0) context->presentMode = indexOfPresentMode(VK_PRESENT_MODE_FIFO_KHR);
     if (context->presentMode == indexOfPresentMode(VK_PRESENT_MODE_FIFO_KHR) && context->maxFramerate == 0) {
@@ -145,11 +209,17 @@ VkContext* createVkContext(JNIEnv* env, jobject obj, int clientFd, jobject optio
 
     mp_init(&context->memoryPool, MEMORY_POOL_MAX_SIZE);
     context->threadPool = ThreadPool_init(THREAD_POOL_NUM_THREADS);
+    if (!context->threadPool) {
+        println("Vortek context creation failed: thread pool initialization failed");
+        destroyVkContext(env, context);
+        return NULL;
+    }
 
     (*env)->GetJavaVM(env, &context->jmethods.jvm);
     context->jmethods.obj = (*env)->NewGlobalRef(env, obj);
 
     if (!setupRingBuffers(context)) {
+        println("Vortek context creation failed while setting up shared ring buffers");
         destroyVkContext(env, context);
         return NULL;
     }
@@ -170,9 +240,6 @@ void destroyVkContext(JNIEnv* env, VkContext* context) {
 
         pthread_join(context->requestHandlerThread, NULL);
 
-        ThreadPool_destroy(context->threadPool);
-        context->threadPool = NULL;
-
         context->requestHandlerThread = 0;
         RingBuffer_free(context->serverRing);
         RingBuffer_free(context->clientRing);
@@ -180,6 +247,11 @@ void destroyVkContext(JNIEnv* env, VkContext* context) {
         for (int i = 0; i < RING_POOL_ARRAY_LEN; i++) {
             RingBuffer_free(context->ringPool[i].ring);
         }
+    }
+
+    if (context->threadPool) {
+        ThreadPool_destroy(context->threadPool);
+        context->threadPool = NULL;
     }
 
     if (context->jmethods.obj) {

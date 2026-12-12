@@ -1,3 +1,5 @@
+#include <errno.h>
+
 #include "resource_memory.h"
 #include "sysvshared_memory.h"
 #include "vulkan_helper.h"
@@ -20,7 +22,7 @@ static void closeFd(int* fd) {
     }
 }
 
-static AHardwareBuffer* allocateHardwareBuffer(int size) {
+static AHardwareBuffer* allocateHardwareBuffer(uint32_t size) {
     AHardwareBuffer_Desc buffDesc = {0};
     buffDesc.width = size;
     buffDesc.height = 1;
@@ -29,7 +31,10 @@ static AHardwareBuffer* allocateHardwareBuffer(int size) {
     buffDesc.format = AHARDWAREBUFFER_FORMAT_BLOB;
 
     AHardwareBuffer* hardwareBuffer = NULL;
-    AHardwareBuffer_allocate(&buffDesc, &hardwareBuffer);
+    int result = AHardwareBuffer_allocate(&buffDesc, &hardwareBuffer);
+    if (result != 0 || !hardwareBuffer) {
+        println("resourceMemory: AHardwareBuffer_allocate failed result=%d size=%d", result, size);
+    }
 
     return hardwareBuffer;
 }
@@ -37,10 +42,24 @@ static AHardwareBuffer* allocateHardwareBuffer(int size) {
 ResourceMemory* ResourceMemory_allocate(VkContext* context, VkDevice device, VkMemoryAllocateInfo* memoryInfo) {
     uint64_t maxAllocationSize = (VkDeviceSize)context->maxDeviceMemory << 20;
     if (maxAllocationSize == 0) maxAllocationSize = deviceMemoryInfo.maxAllocationSize;
-    if ((context->totalAllocationSize + memoryInfo->allocationSize) >= maxAllocationSize) return NULL;
+    if ((context->totalAllocationSize + memoryInfo->allocationSize) >= maxAllocationSize) {
+        println("resourceMemory: allocation limit reached current=%llu request=%llu limit=%llu",
+                (unsigned long long)context->totalAllocationSize,
+                (unsigned long long)memoryInfo->allocationSize,
+                (unsigned long long)maxAllocationSize);
+        return NULL;
+    }
 
     VkResult result;
     ResourceMemory* resourceMemory = internalAllocate();
+    if (!resourceMemory) {
+        println("resourceMemory: host allocation of ResourceMemory failed");
+        return NULL;
+    }
+    println("resourceMemory: allocate size=%llu memoryType=%u propertyFlags=0x%x hostVisible=%d mode=%u",
+            (unsigned long long)memoryInfo->allocationSize, memoryInfo->memoryTypeIndex,
+            getMemoryPropertyFlags(memoryInfo->memoryTypeIndex),
+            isHostVisibleMemory(memoryInfo->memoryTypeIndex), context->resourceMemoryType);
     if (isHostVisibleMemory(memoryInfo->memoryTypeIndex)) {
         bool hasExternalMemoryFd = context->hasExternalMemoryFd;
         bool hasExternalMemoryDMABuf = context->hasExternalMemoryDMABuf;
@@ -61,6 +80,7 @@ ResourceMemory* ResourceMemory_allocate(VkContext* context, VkDevice device, VkM
         }
 
         if (hasExternalMemoryFd) {
+            println("resourceMemory: using OPAQUE_FD export");
             VkExportMemoryAllocateInfo exportMemoryInfo = {0};
             exportMemoryInfo.sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO;
             exportMemoryInfo.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
@@ -68,7 +88,11 @@ ResourceMemory* ResourceMemory_allocate(VkContext* context, VkDevice device, VkM
             memoryInfo->pNext = &exportMemoryInfo;
             result = vulkanWrapper.vkAllocateMemory(device, memoryInfo, NULL, &resourceMemory->memory);
             memoryInfo->pNext = exportMemoryInfo.pNext;
-            if (result != VK_SUCCESS) goto error;
+            if (result != VK_SUCCESS) {
+                println("resourceMemory: OPAQUE_FD vkAllocateMemory failed result=%d (%s)",
+                        result, vortekVkResultString(result));
+                goto error;
+            }
 
             VkMemoryGetFdInfoKHR getFdInfo = {0};
             getFdInfo.sType = VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR;
@@ -78,10 +102,13 @@ ResourceMemory* ResourceMemory_allocate(VkContext* context, VkDevice device, VkM
             int fd = -1;
             result = vulkanWrapper.vkGetMemoryFd(device, &getFdInfo, &fd);
             if (result != VK_SUCCESS || fd < 0) {
+                println("resourceMemory: vkGetMemoryFd failed result=%d (%s) fd=%d",
+                        result, vortekVkResultString(result), fd);
                 closeFd(&fd);
                 goto error;
             }
             resourceMemory->fd = fd;
+            println("resourceMemory: OPAQUE_FD export succeeded fd=%d", fd);
         }
         else {
             if ((getMemoryPropertyFlags(memoryInfo->memoryTypeIndex) & VK_MEMORY_PROPERTY_HOST_CACHED_BIT)) {
@@ -90,6 +117,7 @@ ResourceMemory* ResourceMemory_allocate(VkContext* context, VkDevice device, VkM
 
             bool useExternalMemoryAHB = !hasExternalMemoryDMABuf;
             if (hasExternalMemoryDMABuf) {
+                println("resourceMemory: attempting DMA-BUF import");
                 int fd = dmabuf_alloc(memoryInfo->allocationSize);
                 if (fd >= 0) {
                     int dupFd = dup(fd);
@@ -107,19 +135,34 @@ ResourceMemory* ResourceMemory_allocate(VkContext* context, VkDevice device, VkM
                             resourceMemory->fd = fd;
                             fd = -1;
                             dupFd = -1;
+                            println("resourceMemory: DMA-BUF import succeeded fd=%d", resourceMemory->fd);
                         }
                         else {
+                            println("resourceMemory: DMA-BUF vkAllocateMemory failed result=%d (%s)",
+                                    result, vortekVkResultString(result));
                             useExternalMemoryAHB = true;
                         }
                     }
-                    else useExternalMemoryAHB = true;
+                    else {
+                        println("resourceMemory: dup(DMA-BUF fd=%d) failed: %s", fd, strerror(errno));
+                        useExternalMemoryAHB = true;
+                    }
                     closeFd(&fd);
                     closeFd(&dupFd);
                 }
-                else useExternalMemoryAHB = true;
+                else {
+                    println("resourceMemory: dmabuf_alloc failed size=%llu", (unsigned long long)memoryInfo->allocationSize);
+                    useExternalMemoryAHB = true;
+                }
             }
 
             if (useExternalMemoryAHB) {
+                println("resourceMemory: using Android HardwareBuffer import");
+                if (memoryInfo->allocationSize > UINT32_MAX) {
+                    println("resourceMemory: AHardwareBuffer size exceeds uint32_t: %llu",
+                            (unsigned long long)memoryInfo->allocationSize);
+                    goto error;
+                }
                 AHardwareBuffer* hardwareBuffer = allocateHardwareBuffer(memoryInfo->allocationSize);
                 if (!hardwareBuffer) goto error;
                 resourceMemory->hardwareBuffer = hardwareBuffer;
@@ -135,21 +178,32 @@ ResourceMemory* ResourceMemory_allocate(VkContext* context, VkDevice device, VkM
                 memoryInfo->pNext = &memoryImportInfo;
                 result = vulkanWrapper.vkAllocateMemory(device, memoryInfo, NULL, &resourceMemory->memory);
                 memoryInfo->pNext = memoryImportInfo.pNext;
-                if (result != VK_SUCCESS) goto error;
+                if (result != VK_SUCCESS) {
+                    println("resourceMemory: AHardwareBuffer vkAllocateMemory failed result=%d (%s)",
+                            result, vortekVkResultString(result));
+                    goto error;
+                }
                 resourceMemory->fd = fd;
             }
         }
     }
     else {
         result = vulkanWrapper.vkAllocateMemory(device, memoryInfo, NULL, &resourceMemory->memory);
-        if (result != VK_SUCCESS) goto error;
+        if (result != VK_SUCCESS) {
+            println("resourceMemory: vkAllocateMemory failed result=%d (%s)",
+                    result, vortekVkResultString(result));
+            goto error;
+        }
     }
 
     if (result == VK_SUCCESS) context->totalAllocationSize += memoryInfo->allocationSize;
     resourceMemory->allocationSize = memoryInfo->allocationSize;
+    println("resourceMemory: allocation succeeded object=%p trackedTotal=%llu",
+            (void*)resourceMemory, (unsigned long long)context->totalAllocationSize);
     return resourceMemory;
 
 error:
+    println("resourceMemory: allocation failed, releasing partial resources");
     ResourceMemory_free(context, device, resourceMemory);
     return NULL;
 }
