@@ -390,7 +390,7 @@ void gd_handle_glClientActiveTexture(GLContext* context) {
 }
 
 void gd_handle_glClientWaitSync(GLContext* context) {
-    GLsync sync = (GLsync)ArrayBuffer_getLong(&context->inputBuffer);
+    GLsync sync = (GLsync)(uintptr_t)ArrayBuffer_getLong(&context->inputBuffer);
     GLbitfield flags = ArrayBuffer_getInt(&context->inputBuffer);
     GLuint64 timeout = ArrayBuffer_getLong(&context->inputBuffer);
 
@@ -471,7 +471,7 @@ void gd_handle_glCompressedTexImage2D(GLContext* context) {
     if (imageSize > 0) {
         GLBuffer* pixelUnpackBuffer = GLBuffer_getBound(GL_PIXEL_UNPACK_BUFFER);
         if (pixelUnpackBuffer) {
-            uint64_t pointer = ArrayBuffer_getInt(&context->inputBuffer);
+            uintptr_t pointer = (uintptr_t)(uint32_t)ArrayBuffer_getInt(&context->inputBuffer);
             decompressedData = decompressTexImage2D(internalformat, width, height, pixelUnpackBuffer->mappedData + pointer, context->threadPool);
             gl_send(context->clientRing, REQUEST_CODE_GL_COMPRESSED_TEX_IMAGE2D, NULL, 0);
         }
@@ -510,7 +510,7 @@ void gd_handle_glCompressedTexSubImage2D(GLContext* context) {
     if (imageSize > 0) {
         GLBuffer* pixelUnpackBuffer = GLBuffer_getBound(GL_PIXEL_UNPACK_BUFFER);
         if (pixelUnpackBuffer) {
-            uint64_t pointer = ArrayBuffer_getInt(&context->inputBuffer);
+            uintptr_t pointer = (uintptr_t)(uint32_t)ArrayBuffer_getInt(&context->inputBuffer);
             decompressedData = decompressTexImage2D(format, width, height, pixelUnpackBuffer->mappedData + pointer, context->threadPool);
             gl_send(context->clientRing, REQUEST_CODE_GL_COMPRESSED_TEX_SUB_IMAGE2D, NULL, 0);
         }
@@ -687,7 +687,7 @@ void gd_handle_glDeleteShader(GLContext* context) {
 void gd_handle_glDeleteSync(GLContext* context) {
     int64_t sync = ArrayBuffer_getLong(&context->inputBuffer);
 
-    glDeleteSync((GLsync)sync);
+    glDeleteSync((GLsync)(uintptr_t)sync);
 }
 
 void gd_handle_glDeleteTextures(GLContext* context) {
@@ -991,7 +991,8 @@ void gd_handle_glFenceSync(GLContext* context) {
     GLbitfield flags = ArrayBuffer_getInt(&context->inputBuffer);
 
     GLsync sync = glFenceSync(condition, flags);
-    gl_send(context->clientRing, REQUEST_CODE_GL_FENCE_SYNC, &sync, sizeof(long));
+    uint64_t syncHandle = (uint64_t)(uintptr_t)sync;
+    gl_send(context->clientRing, REQUEST_CODE_GL_FENCE_SYNC, &syncHandle, sizeof(uint64_t));
 }
 
 void gd_handle_glFinish(GLContext* context) {
@@ -1804,7 +1805,7 @@ void gd_handle_glIsShader(GLContext* context) {
 }
 
 void gd_handle_glIsSync(GLContext* context) {
-    GLsync sync = (GLsync)ArrayBuffer_getLong(&context->inputBuffer);
+    GLsync sync = (GLsync)(uintptr_t)ArrayBuffer_getLong(&context->inputBuffer);
 
     GLboolean result = glIsSync(sync);
     gl_send(context->clientRing, REQUEST_CODE_GL_IS_SYNC, &result, sizeof(GLboolean));
@@ -2316,7 +2317,7 @@ void gd_handle_glReadPixels(GLContext* context) {
 
     GLBuffer* pixelPackBuffer = GLBuffer_getBound(GL_PIXEL_PACK_BUFFER);
     if (pixelPackBuffer) {
-        uint64_t pointer = ArrayBuffer_getInt(&context->inputBuffer);
+        uintptr_t pointer = (uintptr_t)(uint32_t)ArrayBuffer_getInt(&context->inputBuffer);
         GLRenderer_readPixels(currentRenderer, x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, (void*)pointer);
     }
     else {
@@ -2595,7 +2596,7 @@ void gd_handle_glTexImage2D(GLContext* context) {
     int originFormat = internalformat;
     GLBuffer* pixelUnpackBuffer = GLBuffer_getBound(GL_PIXEL_UNPACK_BUFFER);
     if (pixelUnpackBuffer) {
-        uint64_t pointer = ArrayBuffer_getInt(&context->inputBuffer);
+        uintptr_t pointer = (uintptr_t)(uint32_t)ArrayBuffer_getInt(&context->inputBuffer);
         convertTexImageFormat(target, &internalformat, &format, &type, NULL, 0);
         glTexImage2D(target, level, internalformat, width, height, border, format, type, pixelUnpackBuffer->mappedData + pointer);
         gl_send(context->clientRing, REQUEST_CODE_GL_TEX_IMAGE2D, NULL, 0);
@@ -2643,7 +2644,7 @@ void gd_handle_glTexImage3D(GLContext* context) {
     target = parseTexTarget(target);
     GLBuffer* pixelUnpackBuffer = GLBuffer_getBound(GL_PIXEL_UNPACK_BUFFER);
     if (pixelUnpackBuffer) {
-        uint64_t pointer = ArrayBuffer_getInt(&context->inputBuffer);
+        uintptr_t pointer = (uintptr_t)(uint32_t)ArrayBuffer_getInt(&context->inputBuffer);
         convertTexImageFormat(target, &internalformat, &format, &type, NULL, 0);
         glTexImage3D(target, level, internalformat, width, height, depth, border, format, type, pixelUnpackBuffer->mappedData + pointer);
         gl_send(context->clientRing, REQUEST_CODE_GL_TEX_IMAGE3D, NULL, 0);
@@ -2702,7 +2703,7 @@ void gd_handle_glTexSubImage2D(GLContext* context) {
     target = parseTexTarget(target);
     GLBuffer* pixelUnpackBuffer = GLBuffer_getBound(GL_PIXEL_UNPACK_BUFFER);
     if (pixelUnpackBuffer) {
-        uint64_t pointer = ArrayBuffer_getInt(&context->inputBuffer);
+        uintptr_t pointer = (uintptr_t)(uint32_t)ArrayBuffer_getInt(&context->inputBuffer);
         convertTexImageFormat(target, NULL, &format, &type, NULL, 0);
         glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, pixelUnpackBuffer->mappedData + pointer);
         gl_send(context->clientRing, REQUEST_CODE_GL_TEX_SUB_IMAGE2D, NULL, 0);
@@ -2732,7 +2733,7 @@ void gd_handle_glTexSubImage3D(GLContext* context) {
     target = parseTexTarget(target);
     GLBuffer* pixelUnpackBuffer = GLBuffer_getBound(GL_PIXEL_UNPACK_BUFFER);
     if (pixelUnpackBuffer) {
-        uint64_t pointer = ArrayBuffer_getInt(&context->inputBuffer);
+        uintptr_t pointer = (uintptr_t)(uint32_t)ArrayBuffer_getInt(&context->inputBuffer);
         convertTexImageFormat(target, NULL, &format, &type, NULL, 0);
         glTexSubImage3D(target, level, xoffset, yoffset, zoffset, width, height, depth, format, type, pixelUnpackBuffer->mappedData + pointer);
         gl_send(context->clientRing, REQUEST_CODE_GL_TEX_SUB_IMAGE3D, NULL, 0);
@@ -3269,7 +3270,7 @@ void gd_handle_glVertexAttribPointer(GLContext* context) {
     GLenum type = ArrayBuffer_getInt(&context->inputBuffer);
     GLboolean normalized = ArrayBuffer_get(&context->inputBuffer);
     GLsizei stride = ArrayBuffer_getInt(&context->inputBuffer);
-    uint64_t pointer = ArrayBuffer_getInt(&context->inputBuffer);
+    uintptr_t pointer = (uintptr_t)(uint32_t)ArrayBuffer_getInt(&context->inputBuffer);
 
     if (index < VERTEX_ATTRIB_COUNT) {
         GLClientState* clientState = &currentRenderer->clientState;
@@ -3305,7 +3306,7 @@ void gd_handle_glViewport(GLContext* context) {
 }
 
 void gd_handle_glWaitSync(GLContext* context) {
-    GLsync sync = (GLsync)ArrayBuffer_getLong(&context->inputBuffer);
+    GLsync sync = (GLsync)(uintptr_t)ArrayBuffer_getLong(&context->inputBuffer);
     GLbitfield flags = ArrayBuffer_getInt(&context->inputBuffer);
     GLuint64 timeout = ArrayBuffer_getLong(&context->inputBuffer);
 

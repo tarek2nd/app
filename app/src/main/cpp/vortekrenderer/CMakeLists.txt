@@ -7,6 +7,7 @@ set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O2 -fvisibility=hidden ${WARNS} -DVK_USE_PL
 
 include_directories(include)
 include_directories(../winlator/include)
+include_directories(../libadrenotools/include)
 
 add_library(vortekrenderer SHARED
             src/main.c
@@ -21,12 +22,8 @@ add_library(vortekrenderer SHARED
             src/async_pipeline_manager.c
             src/synchronization_object_manager.c)
 
-target_link_libraries(vortekrenderer winlator log android)
-
-if(CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
-    target_include_directories(vortekrenderer PRIVATE ../libadrenotools/include)
-    target_link_libraries(vortekrenderer adrenotools)
-else()
-    target_compile_definitions(vortekrenderer PRIVATE WINLATOR_SYSTEM_VULKAN_ONLY=1)
-    target_link_libraries(vortekrenderer dl)
-endif()
+target_link_libraries(vortekrenderer
+                      adrenotools
+                      winlator
+                      log
+                      android)

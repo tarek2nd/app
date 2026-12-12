@@ -7,9 +7,18 @@
 #include <sys/mman.h>
 #include <unistd.h>
 #include <adrenotools/bcenabler.h>
+#include <cstdlib>
+#if defined(__aarch64__)
 #include "gen/bcenabler_patch.h"
+#endif
 
 enum adrenotools_bcn_type adrenotools_get_bcn_type(uint32_t major, uint32_t minor, uint32_t vendorId) {
+#if !defined(__aarch64__)
+    (void)major;
+    (void)minor;
+    (void)vendorId;
+    return ADRENOTOOLS_BCN_INCOMPATIBLE;
+#else
     if (vendorId != 0x5143 || major != 512)
         return ADRENOTOOLS_BCN_INCOMPATIBLE;
 
@@ -17,6 +26,7 @@ enum adrenotools_bcn_type adrenotools_get_bcn_type(uint32_t major, uint32_t mino
         return ADRENOTOOLS_BCN_BLOB;
 
     return ADRENOTOOLS_BCN_PATCH;
+#endif
 }
 
 // Searches /proc/self/maps for the first free page after the given address
@@ -27,12 +37,12 @@ static void *find_free_page(uintptr_t address) {
 
     for (std::string line; std::getline(procMaps, line); ) {
         std::size_t addressSeparator{line.find('-')};
-        uintptr_t start{std::strtoull(line.substr(0, addressSeparator).c_str(), nullptr, 16)};
+        uintptr_t start{static_cast<uintptr_t>(std::strtoull(line.substr(0, addressSeparator).c_str(), nullptr, 16))};
 
         if (end > address && start != end)
             return reinterpret_cast<void *>(end);
 
-        end = std::strtoull(line.substr(addressSeparator + 1, line.find( ' ')).c_str(), nullptr, 16);
+        end = static_cast<uintptr_t>(std::strtoull(line.substr(addressSeparator + 1, line.find(' ')).c_str(), nullptr, 16));
     }
 
     return nullptr;
@@ -43,6 +53,12 @@ static void *align_ptr(void *ptr) {
 }
 
 bool adrenotools_patch_bcn(void *vkGetPhysicalDeviceFormatPropertiesFn) {
+#if !defined(__aarch64__)
+    (void)vkGetPhysicalDeviceFormatPropertiesFn;
+    (void)&find_free_page;
+    (void)&align_ptr;
+    return false;
+#else
     union Branch {
         struct {
             int32_t offset : 26; //!< 26-bit branch offset
@@ -128,8 +144,11 @@ bool adrenotools_patch_bcn(void *vkGetPhysicalDeviceFormatPropertiesFn) {
 
     *clearResultPtr = branchToPatch.raw;
 
+    __builtin___clear_cache(reinterpret_cast<char *>(patchPage), reinterpret_cast<char *>(patchPage) + PatchRawData_size);
+    __builtin___clear_cache(reinterpret_cast<char *>(clearResultPtr), reinterpret_cast<char *>(clearResultPtr + 1));
     asm volatile("ISB");
 
     // Done!
     return true;
+#endif
 }

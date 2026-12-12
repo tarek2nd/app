@@ -19,7 +19,8 @@
         uint32_t status; \
         uint32_t readSemaphore; \
         uint32_t writeSemaphore; \
-        void* buffer; \
+        uint32_t reserved; /* Keep 24-byte header matching arm64-v8a ABI & 8-byte payload alignment */ \
+        uint64_t buffer; \
     }
 
 #define SEMAPHORE_WAIT_TIMEOUT_NS 16000000

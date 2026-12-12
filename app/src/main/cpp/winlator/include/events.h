@@ -5,7 +5,9 @@
 #include <stdatomic.h>
 #include <poll.h>
 #include <errno.h>
-#include <threads.h>
+#include <sched.h>
+#include <stdint.h>
+#include <time.h>
 #include <sys/eventfd.h>
 #include <sys/syscall.h>
 #include <linux/futex.h>
@@ -91,13 +93,21 @@ static inline int waitForEvents(int* fds, int numFds, bool waitAll, int timeoutM
 }
 
 static inline uint32_t busyWait(uint32_t iter) {
+#if defined(__aarch64__) || (defined(__arm__) && __ARM_ARCH >= 7)
 #define CPU_PAUSE() __asm__ __volatile__("yield" : : : "memory")
+#elif defined(__arm__)
+#define CPU_PAUSE() __asm__ __volatile__("nop" : : : "memory")
+#elif defined(__x86_64__) || defined(__i386__)
+#define CPU_PAUSE() __asm__ __volatile__("pause" : : : "memory")
+#else
+#define CPU_PAUSE() sched_yield()
+#endif
     iter++;
     if (iter < BUSY_WAIT_MAX_CPU_PAUSE_ITER) {
         CPU_PAUSE();
     }
     else if (iter < BUSY_WAIT_MAX_THRD_YIELD_ITER) {
-        thrd_yield();
+        sched_yield();
     }
     else {
         uint32_t delayUs = (iter - BUSY_WAIT_MAX_THRD_YIELD_ITER) * 10;
@@ -111,12 +121,19 @@ static inline uint32_t busyWait(uint32_t iter) {
     return iter;
 }
 
+#if !defined(SYS_futex) && defined(SYS_futex_time64)
+#define SYS_futex SYS_futex_time64
+#endif
+
 static inline int futexWait(atomic_uint* futexWord, uint32_t expectedVal) {
     return syscall(SYS_futex, futexWord, FUTEX_WAIT, expectedVal, NULL, NULL, 0);
 }
 
 static inline int futexTimedWait(atomic_uint* futexWord, uint32_t expectedVal, uint64_t timeoutNs) {
-    struct timespec ts = {.tv_sec = 0, .tv_nsec = timeoutNs};
+    struct timespec ts = {
+        .tv_sec = (time_t)(timeoutNs / 1000000000ULL),
+        .tv_nsec = (long)(timeoutNs % 1000000000ULL)
+    };
     return syscall(SYS_futex, futexWord, FUTEX_WAIT, expectedVal, &ts, NULL, 0);
 }
 

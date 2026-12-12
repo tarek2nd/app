@@ -12,7 +12,7 @@ typedef struct AsyncPipelineManager {
 extern void AsyncPipelineManager_createGraphicsPipelines(VkContext* context);
 extern void AsyncPipelineManager_createComputePipelines(VkContext* context);
 extern VkPipeline AsyncPipelineManager_getHandle(AsyncPipelineManager* manager, uint64_t pipelineId);
-extern bool AsyncPipelineManager_markVkObjectAsDestroyed(AsyncPipelineManager* manager, void* handle);
+extern bool AsyncPipelineManager_markVkObjectAsDestroyed(AsyncPipelineManager* manager, uint64_t handle);
 extern void AsyncPipelineManager_destroy(AsyncPipelineManager* manager);
 
 #endif

@@ -32,11 +32,21 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
-static int memfd_create(const char *name, unsigned int flags)
+#ifndef __NR_memfd_create
+#if defined(__aarch64__)
+#define __NR_memfd_create 279
+#elif defined(__arm__)
+#define __NR_memfd_create 385
+#endif
+#endif
+
+static int virgl_memfd_create(const char *name, unsigned int flags)
 {
 #ifdef __NR_memfd_create
-    return syscall(__NR_memfd_create, name, flags);
+    return (int)syscall(__NR_memfd_create, name, flags);
 #else
+    (void)name;
+    (void)flags;
     return -1;
 #endif
 }
@@ -47,13 +57,12 @@ int virgl_server_new_shm(uint32_t handle, size_t size)
    int length = snprintf(NULL, 0, "virgl-res-%u", handle);
    char *str = malloc(length + 1);
    snprintf(str, length + 1, "virgl-res-%u", handle);
-
-   fd = memfd_create(str, MFD_ALLOW_SEALING);
+   fd = virgl_memfd_create(str, MFD_ALLOW_SEALING);
    free(str);
    if (fd < 0)
       return -errno;
 
-   ret = ftruncate(fd, size);
+   ret = ftruncate64(fd, (off64_t)size);
    if (ret < 0) {
       close(fd);
       return -errno;

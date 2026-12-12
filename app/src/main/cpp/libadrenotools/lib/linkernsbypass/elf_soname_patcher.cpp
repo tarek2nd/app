@@ -21,12 +21,12 @@ bool elf_soname_patch(const char *libPath, int targetFd, const char *sonamePatch
         return false;
 
     // Map the memory so we can read our elf into it
-    auto mappedLib{reinterpret_cast<uint8_t *>(mmap(nullptr, libStat.st_size, PROT_READ | PROT_WRITE, MAP_SHARED, targetFd, 0))};
-    if (!mappedLib)
+    auto mappedLib{reinterpret_cast<uint8_t *>(mmap(nullptr, static_cast<size_t>(libStat.st_size), PROT_READ | PROT_WRITE, MAP_SHARED, targetFd, 0))};
+    if (!mappedLib || mappedLib == MAP_FAILED)
         return false;
 
     int libFd{open(libPath, O_RDONLY)};
-    if (libFd == false)
+    if (libFd < 0)
         return false;
 
     // Read lib elf into target file
@@ -47,7 +47,9 @@ bool elf_soname_patch(const char *libPath, int targetFd, const char *sonamePatch
             auto dynHdrEntries{reinterpret_cast<ElfW(Dyn) *>(mappedLib + sHdr.sh_offset)};
 
             // Iterate over .dynamic entries to find DT_SONAME
-            for (ElfW(Xword) k{}; k < (sHdr.sh_size / sHdr.sh_entsize); k++) {
+            if (sHdr.sh_entsize == 0)
+                continue;
+            for (size_t k{}; k < static_cast<size_t>(sHdr.sh_size / sHdr.sh_entsize); k++) {
                 auto &dynHdrEntry{dynHdrEntries[k]};
                 if (dynHdrEntry.d_tag == DT_SONAME) {
                     char *soname{strTab + dynHdrEntry.d_un.d_val};

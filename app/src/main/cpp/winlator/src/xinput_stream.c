@@ -1,4 +1,5 @@
 #include <malloc.h>
+#include <stdint.h>
 #include <string.h>
 #include <jni.h>
 #include <unistd.h>
@@ -116,48 +117,51 @@ JNIEXPORT jlong JNICALL
 Java_com_winlator_xconnector_XInputStream_nativeAllocate(JNIEnv *env, jobject obj, jint fd,
                                                          jint initialCapacity) {
     XInputStream* inputStream = XInputStream_allocate(fd, initialCapacity);
-    return (jlong)inputStream;
+    return (jlong)(uintptr_t)inputStream;
 }
 
 JNIEXPORT jbyte JNICALL
 Java_com_winlator_xconnector_XInputStream_readByte(jlong nativePtr) {
-    XInputStream* inputStream = (XInputStream*)nativePtr;
+    XInputStream* inputStream = (XInputStream*)(uintptr_t)nativePtr;
     return *(jbyte*)(inputStream->activeBuffer.data + inputStream->activeBuffer.position++);
 }
 
 JNIEXPORT jshort JNICALL
 Java_com_winlator_xconnector_XInputStream_readShort(jlong nativePtr) {
-    XInputStream* inputStream = (XInputStream*)nativePtr;
-    jshort value = *(jshort*)(inputStream->activeBuffer.data + inputStream->activeBuffer.position);
+    XInputStream* inputStream = (XInputStream*)(uintptr_t)nativePtr;
+    jshort value;
+    memcpy(&value, inputStream->activeBuffer.data + inputStream->activeBuffer.position, sizeof(jshort));
     inputStream->activeBuffer.position += 2;
     return value;
 }
 
 JNIEXPORT jint JNICALL
 Java_com_winlator_xconnector_XInputStream_readInt(jlong nativePtr) {
-    XInputStream* inputStream = (XInputStream*)nativePtr;
-    jint value = *(jint*)(inputStream->activeBuffer.data + inputStream->activeBuffer.position);
+    XInputStream* inputStream = (XInputStream*)(uintptr_t)nativePtr;
+    jint value;
+    memcpy(&value, inputStream->activeBuffer.data + inputStream->activeBuffer.position, sizeof(jint));
     inputStream->activeBuffer.position += 4;
     return value;
 }
 
 JNIEXPORT jlong JNICALL
 Java_com_winlator_xconnector_XInputStream_readLong(jlong nativePtr) {
-    XInputStream* inputStream = (XInputStream*)nativePtr;
-    jlong value = *(jlong*)(inputStream->activeBuffer.data + inputStream->activeBuffer.position);
+    XInputStream* inputStream = (XInputStream*)(uintptr_t)nativePtr;
+    jlong value;
+    memcpy(&value, inputStream->activeBuffer.data + inputStream->activeBuffer.position, sizeof(jlong));
     inputStream->activeBuffer.position += 8;
     return value;
 }
 
 JNIEXPORT void JNICALL
 Java_com_winlator_xconnector_XInputStream_skip(jlong nativePtr, jint length) {
-    ((XInputStream*)nativePtr)->activeBuffer.position += length;
+    ((XInputStream*)(uintptr_t)nativePtr)->activeBuffer.position += length;
 }
 
 JNIEXPORT jobject JNICALL
 Java_com_winlator_xconnector_XInputStream_readByteBuffer(JNIEnv *env, jobject obj,
                                                          jlong nativePtr, jint length) {
-    XInputStream* inputStream = (XInputStream*)nativePtr;
+    XInputStream* inputStream = (XInputStream*)(uintptr_t)nativePtr;
     jobject byteBuffer = (*env)->NewDirectByteBuffer(env, inputStream->activeBuffer.data + inputStream->activeBuffer.position, length);
     inputStream->activeBuffer.position += length;
     return byteBuffer;
@@ -165,32 +169,32 @@ Java_com_winlator_xconnector_XInputStream_readByteBuffer(JNIEnv *env, jobject ob
 
 JNIEXPORT jint JNICALL
 Java_com_winlator_xconnector_XInputStream_available(jlong nativePtr) {
-    XInputStream* inputStream = (XInputStream*)nativePtr;
+    XInputStream* inputStream = (XInputStream*)(uintptr_t)nativePtr;
     return inputStream->activeBuffer.limit - inputStream->activeBuffer.position;
 }
 
 JNIEXPORT jint JNICALL
 Java_com_winlator_xconnector_XInputStream_readMoreData(jlong nativePtr, jboolean canReceiveAncillaryMessages) {
-    return XInputStream_readMoreData((XInputStream*)nativePtr, canReceiveAncillaryMessages);
+    return XInputStream_readMoreData((XInputStream*)(uintptr_t)nativePtr, canReceiveAncillaryMessages);
 }
 
 JNIEXPORT jint JNICALL
 Java_com_winlator_xconnector_XInputStream_getActivePosition(jlong nativePtr) {
-    return ((XInputStream*)nativePtr)->activeBuffer.position;
+    return ((XInputStream*)(uintptr_t)nativePtr)->activeBuffer.position;
 }
 
 JNIEXPORT void JNICALL
 Java_com_winlator_xconnector_XInputStream_setActivePosition(jlong nativePtr, jint activePosition) {
-    ((XInputStream*)nativePtr)->activeBuffer.position = activePosition;
+    ((XInputStream*)(uintptr_t)nativePtr)->activeBuffer.position = activePosition;
 }
 
 JNIEXPORT jint JNICALL
 Java_com_winlator_xconnector_XInputStream_getAncillaryFd(jlong nativePtr) {
-    XInputStream* inputStream = (XInputStream*)nativePtr;
+    XInputStream* inputStream = (XInputStream*)(uintptr_t)nativePtr;
     return inputStream->ancillaryFds.size > 0 ? IntArray_removeAt(&inputStream->ancillaryFds, 0) : -1;
 }
 
 JNIEXPORT void JNICALL
 Java_com_winlator_xconnector_XInputStream_destroy(jlong nativePtr) {
-    XInputStream_destroy((XInputStream*)nativePtr);
+    XInputStream_destroy((XInputStream*)(uintptr_t)nativePtr);
 }

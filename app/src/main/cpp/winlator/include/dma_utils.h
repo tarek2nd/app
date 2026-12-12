@@ -2,6 +2,7 @@
 #define WINLATOR_DMA_UTILS_H
 
 #include <fcntl.h>
+#include <inttypes.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <linux/dma-heap.h>
@@ -103,7 +104,7 @@ static inline uint64_t getTotalSystemMemory() {
     char line[256];
     while (fgets(line, sizeof(line), file) != NULL) {
         if (strncmp(line, "MemTotal:", 9) == 0) {
-            sscanf(line, "MemTotal: %ld kB", &memTotalKB);
+            sscanf(line, "MemTotal: %" SCNu64 " kB", &memTotalKB);
             break;
         }
     }
@@ -120,11 +121,11 @@ static inline uint64_t getAvailableSystemMemory() {
     char line[256];
     while (fgets(line, sizeof(line), file) != NULL) {
         if (strncmp(line, "MemAvailable:", 13) == 0) {
-            sscanf(line, "MemAvailable: %ld kB", &availMemKB);
+            sscanf(line, "MemAvailable: %" SCNu64 " kB", &availMemKB);
             break;
         }
         else if (strncmp(line, "MemFree:", 8) == 0 && availMemKB == 0) {
-            sscanf(line, "MemFree: %ld kB", &availMemKB);
+            sscanf(line, "MemFree: %" SCNu64 " kB", &availMemKB);
         }
     }
 

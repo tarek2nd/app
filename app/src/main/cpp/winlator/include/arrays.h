@@ -2,8 +2,8 @@
 #define WINLATOR_ARRAYS_H
 
 #include <malloc.h>
-#include <stdbool.h>
 #include <stdint.h>
+#include <stdbool.h>
 
 typedef struct ArrayBuffer {
     int size;

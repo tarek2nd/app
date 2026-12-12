@@ -206,6 +206,6 @@ extern void GLRenderer_disableUnusedVertexAttributes(GLRenderer* renderer);
 extern void GLRenderer_resetFrameCount(GLRenderer* renderer);
 extern void GLRenderer_readPixels(GLRenderer* renderer, GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, void* pixels);
 
-extern thread_local GLRenderer* currentRenderer;
+extern __thread GLRenderer* currentRenderer;
 
 #endif

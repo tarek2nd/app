@@ -41,7 +41,7 @@ typedef struct GLVertexArrayObject {
     ArrayBuffer_put(&outputBuffer, size); \
     ArrayBuffer_putInt(&outputBuffer, type); \
     ArrayBuffer_putInt(&outputBuffer, stride); \
-    ArrayBuffer_putInt(&outputBuffer, arrayBuffer ? (uint64_t)pointer : 0); \
+    ArrayBuffer_putInt(&outputBuffer, arrayBuffer ? (int)(uintptr_t)pointer : 0); \
     gl_send(currentGLContext->serverRing, requestCode, outputBuffer.buffer, outputBuffer.size); \
     GL_CALL_UNLOCK()
 
@@ -50,7 +50,7 @@ typedef struct GLVertexArrayObject {
         GLbyte size = ArrayBuffer_get(&context->inputBuffer); \
         GLenum type = ArrayBuffer_getInt(&context->inputBuffer); \
         GLsizei stride = ArrayBuffer_getInt(&context->inputBuffer); \
-        void* pointer = (void*)(uint64_t)ArrayBuffer_getInt(&context->inputBuffer); \
+        void* pointer = (void*)(uintptr_t)(uint32_t)ArrayBuffer_getInt(&context->inputBuffer); \
         GLClientState* clientState = &currentRenderer->clientState; \
         clientState->needsPrepareVertexAttribsForDraw = true; \
         GLBuffer* arrayBuffer = GLBuffer_getBound(GL_ARRAY_BUFFER); \

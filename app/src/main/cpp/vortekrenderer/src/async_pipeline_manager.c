@@ -32,20 +32,20 @@ typedef struct BusyObject {
 
 #define ASYNC_CREATION_MIN_CODE_SIZE 25000
 
-static uint64_t maxPendingPipelineId = 0xFFFFFFFFFFFF;
+static uint64_t maxPendingPipelineId = 0xFFFFFFFFFFFFULL;
 
-static void markVkObjectAsUnused(AsyncPipelineManager* manager, void* handle) {
+static void markVkObjectAsUnused(AsyncPipelineManager* manager, uint64_t handle) {
     if (!handle) return;
     pthread_mutex_lock(&manager->pendingPipelinesMutex);
-    BusyObject* busyObject = SparseArray64_get(&manager->busyObjects, (uint64_t)handle);
+    BusyObject* busyObject = SparseArray64_get(&manager->busyObjects, (int64_t)handle);
     if (busyObject && busyObject->usedCount > 0) busyObject->usedCount--;
     pthread_mutex_unlock(&manager->pendingPipelinesMutex);
 }
 
-static void markVkObjectAsBusy(AsyncPipelineManager* manager, VkObjectType type, VkDevice device, void* handle) {
+static void markVkObjectAsBusy(AsyncPipelineManager* manager, VkObjectType type, VkDevice device, uint64_t handle) {
     if (!handle) return;
     pthread_mutex_lock(&manager->pendingPipelinesMutex);
-    const uint64_t key = (uint64_t)handle;
+    const int64_t key = (int64_t)handle;
     BusyObject* busyObject = SparseArray64_get(&manager->busyObjects, key);
     if (!busyObject) {
         busyObject = calloc(1, sizeof(BusyObject));
@@ -61,7 +61,7 @@ static void destroyUnusedVkObjects(AsyncPipelineManager* manager) {
     for (int i = manager->busyObjects.size-1; i >= 0; i--) {
         BusyObject* busyObject = manager->busyObjects.entries[i].value;
         if (busyObject->destroyed && busyObject->usedCount == 0) {
-            void* handle = (void*)manager->busyObjects.entries[i].key;
+            uint64_t handle = (uint64_t)manager->busyObjects.entries[i].key;
             destroyVkObject(busyObject->type, busyObject->device, handle);
             free(busyObject);
             SparseArray64_removeAt(&manager->busyObjects, i);
@@ -91,7 +91,7 @@ static void createGraphicsPipelinesThread(void* param) {
             pendingPipelineIds[i] = maxPendingPipelineId++;
             SparseArray64_put(&manager->pendingPipelines, pendingPipelineIds[i], NULL);
             pthread_mutex_unlock(&manager->pendingPipelinesMutex);
-            *(uint64_t*)(outputBuffer + j) = pendingPipelineIds[i];
+            memcpy(outputBuffer + j, &pendingPipelineIds[i], sizeof(uint64_t));
         }
         RingBuffer_write(req->responseRing, outputBuffer, bufferSize);
     }
@@ -99,19 +99,27 @@ static void createGraphicsPipelinesThread(void* param) {
     result = vulkanWrapper.vkCreateGraphicsPipelines(req->device, req->pipelineCache, req->pipelineCount, req->createInfos, NULL, pipelines);
 
     if (asyncCreation) {
-        for (int i = 0; i < req->busyObjects.size; i++) markVkObjectAsUnused(manager, req->busyObjects.values[i]);
+        for (int i = 0; i < req->busyObjects.size; i++) markVkObjectAsUnused(manager, (uint64_t)(uintptr_t)req->busyObjects.values[i]);
         ArraySet_free(&req->busyObjects, false);
 
         for (int i = 0; i < req->pipelineCount; i++) {
+            VkPipeline* boxedPipeline = malloc(sizeof(VkPipeline));
+            if (boxedPipeline) *boxedPipeline = pipelines[i];
             pthread_mutex_lock(&manager->pendingPipelinesMutex);
-            SparseArray64_put(&manager->pendingPipelines, pendingPipelineIds[i], pipelines[i]);
+            SparseArray64_put(&manager->pendingPipelines, (int64_t)pendingPipelineIds[i], boxedPipeline);
             pthread_mutex_unlock(&manager->pendingPipelinesMutex);
         }
     }
     else {
         *(int*)(outputBuffer + 0) = result;
         for (int i = 0, j = sizeof(VkResult); i < req->pipelineCount; i++, j += VK_HANDLE_BYTE_COUNT) {
-            *(uint64_t*)(outputBuffer + j) = (uint64_t)pipelines[i];
+            uint64_t pipelineHandle; /* Preserve full 64-bit handle on 32-bit Vulkan (uint64_t) and 64-bit Vulkan (pointer) */
+#if (VK_USE_64_BIT_PTR_DEFINES == 1)
+        pipelineHandle = (uint64_t)(uintptr_t)(pipelines[i]);
+#else
+        pipelineHandle = (uint64_t)(pipelines[i]);
+#endif
+        memcpy(outputBuffer + j, &pipelineHandle, sizeof(uint64_t));
         }
         RingBuffer_write(req->responseRing, outputBuffer, bufferSize);
     }
@@ -137,7 +145,13 @@ static void createComputePipelinesThread(void* param) {
 
     *(int*)(outputBuffer + 0) = result;
     for (int i = 0, j = sizeof(VkResult); i < req->pipelineCount; i++, j += VK_HANDLE_BYTE_COUNT) {
-        *(uint64_t*)(outputBuffer + j) = (uint64_t)pipelines[i];
+        uint64_t pipelineHandle; /* Preserve full 64-bit handle on 32-bit Vulkan (uint64_t) and 64-bit Vulkan (pointer) */
+#if (VK_USE_64_BIT_PTR_DEFINES == 1)
+        pipelineHandle = (uint64_t)(uintptr_t)(pipelines[i]);
+#else
+        pipelineHandle = (uint64_t)(pipelines[i]);
+#endif
+        memcpy(outputBuffer + j, &pipelineHandle, sizeof(uint64_t));
     }
 
     RingBuffer_write(req->responseRing, outputBuffer, bufferSize);
@@ -155,20 +169,20 @@ void AsyncPipelineManager_createGraphicsPipelines(VkContext* context) {
     uint64_t deviceId = 0;
     uint64_t pipelineCacheId = 0;
 
-    vt_unserialize_vkCreateGraphicsPipelines((VkDevice)&deviceId, (VkPipelineCache)&pipelineCacheId, &createPipelinesRequest->pipelineCount, NULL, NULL, NULL, inputBuffer, NULL);
+    vt_unserialize_vkCreateGraphicsPipelines((VkDevice)&deviceId, VT_PTR_TO_NDHANDLE(VkPipelineCache, &pipelineCacheId), &createPipelinesRequest->pipelineCount, NULL, NULL, NULL, inputBuffer, NULL);
 
     VkGraphicsPipelineCreateInfo* createInfos = mp_alloc(&createPipelinesRequest->memoryPool, createPipelinesRequest->pipelineCount * sizeof(VkGraphicsPipelineCreateInfo));
     vt_unserialize_vkCreateGraphicsPipelines(VK_NULL_HANDLE, VK_NULL_HANDLE, NULL, createInfos, NULL, NULL, inputBuffer, &createPipelinesRequest->memoryPool);
     createPipelinesRequest->createInfos = createInfos;
     createPipelinesRequest->device = VkObject_fromId(deviceId);
-    createPipelinesRequest->pipelineCache = VkObject_fromId(pipelineCacheId);
+    createPipelinesRequest->pipelineCache = VkObject_fromId64(pipelineCacheId);
 
     bool asyncCreation = false;
     if (context->asyncPipelineCreation) {
         for (int i = 0, j; i < createPipelinesRequest->pipelineCount && !asyncCreation; i++) {
             for (j = 0; j < createInfos[i].stageCount; j++) {
                 VkPipelineShaderStageCreateInfo* stageInfo = (VkPipelineShaderStageCreateInfo*)&createInfos[i].pStages[j];
-                if (stageInfo->module && ((ShaderModule*)stageInfo->module)->codeSize >= ASYNC_CREATION_MIN_CODE_SIZE) {
+                if (stageInfo->module && VT_NDHANDLE_TO_PTR(ShaderModule*, stageInfo->module)->codeSize >= ASYNC_CREATION_MIN_CODE_SIZE) {
                     asyncCreation = true;
                     break;
                 }
@@ -181,8 +195,8 @@ void AsyncPipelineManager_createGraphicsPipelines(VkContext* context) {
             for (j = 0; j < createInfos[i].stageCount; j++) {
                 VkPipelineShaderStageCreateInfo* stageInfo = (VkPipelineShaderStageCreateInfo*)&createInfos[i].pStages[j];
                 if (stageInfo->module) {
-                    markVkObjectAsBusy(&context->asyncPipelineManager, VK_OBJECT_TYPE_SHADER_MODULE, createPipelinesRequest->device, stageInfo->module);
-                    ArraySet_put(&createPipelinesRequest->busyObjects, stageInfo->module);
+                    markVkObjectAsBusy(&context->asyncPipelineManager, VK_OBJECT_TYPE_SHADER_MODULE, createPipelinesRequest->device, (uint64_t)(uintptr_t)VT_NDHANDLE_TO_PTR(void*, stageInfo->module));
+                    ArraySet_put(&createPipelinesRequest->busyObjects, VT_NDHANDLE_TO_PTR(void*, stageInfo->module));
                 }
             }
         }
@@ -202,12 +216,12 @@ void AsyncPipelineManager_createComputePipelines(VkContext* context) {
     uint64_t deviceId = 0;
     uint64_t pipelineCacheId = 0;
 
-    vt_unserialize_vkCreateComputePipelines((VkDevice)&deviceId, (VkPipelineCache)&pipelineCacheId, &createPipelinesRequest->pipelineCount, NULL, NULL, NULL, inputBuffer, NULL);
+    vt_unserialize_vkCreateComputePipelines((VkDevice)&deviceId, VT_PTR_TO_NDHANDLE(VkPipelineCache, &pipelineCacheId), &createPipelinesRequest->pipelineCount, NULL, NULL, NULL, inputBuffer, NULL);
     VkComputePipelineCreateInfo* createInfos = mp_alloc(&createPipelinesRequest->memoryPool, createPipelinesRequest->pipelineCount * sizeof(VkComputePipelineCreateInfo));
     vt_unserialize_vkCreateComputePipelines(VK_NULL_HANDLE, VK_NULL_HANDLE, NULL, createInfos, NULL, NULL, inputBuffer, &createPipelinesRequest->memoryPool);
     createPipelinesRequest->createInfos = createInfos;
     createPipelinesRequest->device = VkObject_fromId(deviceId);
-    createPipelinesRequest->pipelineCache = VkObject_fromId(pipelineCacheId);
+    createPipelinesRequest->pipelineCache = VkObject_fromId64(pipelineCacheId);
 
     ThreadPool_run(context->threadPool, createComputePipelinesThread, createPipelinesRequest);
 }
@@ -216,26 +230,29 @@ VkPipeline AsyncPipelineManager_getHandle(AsyncPipelineManager* manager, uint64_
     VkPipeline pipeline;
     pthread_mutex_lock(&manager->pendingPipelinesMutex);
 
-    if (SparseArray64_indexOfKey(&manager->pendingPipelines, pipelineId) < 0) {
-        pipeline = VkObject_fromId(pipelineId);
+    if (SparseArray64_indexOfKey(&manager->pendingPipelines, (int64_t)pipelineId) < 0) {
+        pipeline = VkObject_fromId64(pipelineId);
         goto unlock;
     }
 
-    pipeline = SparseArray64_get(&manager->pendingPipelines, pipelineId);
-    if (pipeline) {
+    VkPipeline* boxedPipeline = SparseArray64_get(&manager->pendingPipelines, (int64_t)pipelineId);
+    if (boxedPipeline) {
+        pipeline = *boxedPipeline;
+        free(boxedPipeline);
         destroyUnusedVkObjects(manager);
-        SparseArray64_remove(&manager->pendingPipelines, pipelineId);
+        SparseArray64_remove(&manager->pendingPipelines, (int64_t)pipelineId);
     }
+    else pipeline = VK_NULL_HANDLE;
 
 unlock:
     pthread_mutex_unlock(&manager->pendingPipelinesMutex);
     return pipeline;
 }
 
-bool AsyncPipelineManager_markVkObjectAsDestroyed(AsyncPipelineManager* manager, void* handle) {
+bool AsyncPipelineManager_markVkObjectAsDestroyed(AsyncPipelineManager* manager, uint64_t handle) {
     if (!handle || manager->busyObjects.size == 0) return false;
     pthread_mutex_lock(&manager->pendingPipelinesMutex);
-    BusyObject* busyObject = SparseArray64_get(&manager->busyObjects, (uint64_t)handle);
+    BusyObject* busyObject = SparseArray64_get(&manager->busyObjects, (int64_t)handle);
     bool marked = false;
     if (busyObject && busyObject->usedCount > 0) {
         busyObject->destroyed = true;

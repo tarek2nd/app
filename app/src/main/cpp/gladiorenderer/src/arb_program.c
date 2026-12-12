@@ -60,7 +60,7 @@ static struct ReservedGLName reservedGLNames[] = {
 static void getInstructionMap(ArrayMap* instructionMap) {
     static const char* instructions[] = {"ABS", "ADD", "ARL", "CMP", "COS", "DP3", "DP4", "DPH", "DST", "EX2", "EXP", "FLR", "FRC", "KIL", "LG2", "LIT", "LOG", "LRP", "MAD", "MAX", "MIN", "MOV", "MUL", "POW", "RCP", "RSQ", "SCS", "SGE", "SIN", "SLT", "SUB", "SWZ", "TEX", "TXB", "TXP", "XPD"};
     for (int i = 0; i < ARRAY_SIZE(instructions); i++) {
-        ArrayMap_put(instructionMap, instructions[i], (void*)(uint64_t)(i + 1));
+        ArrayMap_put(instructionMap, instructions[i], (void*)(uintptr_t)(i + 1));
     }
 }
 
@@ -514,7 +514,7 @@ static void iterateASMCodeLines(ArrayMap* instructionMap, ASMSource* asmSource, 
 
                 void* value = ArrayMap_get(instructionMap, word);
                 if (underline) underline[0] = '_';
-                uint64_t inst = (uint64_t)value;
+                uint64_t inst = (uint64_t)(uintptr_t)value;
                 *chr = oldChar;
 
                 ArrayList operands = {0};

@@ -22,6 +22,7 @@
  *
  **************************************************************************/
 #include <stdio.h>
+#include <stdint.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <unistd.h>
@@ -124,23 +125,23 @@ Java_com_winlator_xenvironment_components_VirGLRendererComponent_handleNewConnec
    jni_info.kill_connection = (*env)->GetMethodID(env, cls, "killConnection", "(I)V");
    jni_info.flush_frontbuffer = (*env)->GetMethodID(env, cls, "flushFrontbuffer", "(II)V");
    
-   return (jlong)virgl_server_handle_new_connection(fd);
+   return (jlong)(uintptr_t)virgl_server_handle_new_connection(fd);
 }
 
 JNIEXPORT void JNICALL
 Java_com_winlator_xenvironment_components_VirGLRendererComponent_handleRequest(JNIEnv *env, jobject obj, jlong clientPtr) {
    jni_info.env = env;
    jni_info.obj = obj;
-   virgl_server_handle_request((struct virgl_client*)clientPtr);
+   virgl_server_handle_request((struct virgl_client*)(uintptr_t)clientPtr);
 }
 
 JNIEXPORT void JNICALL
 Java_com_winlator_xenvironment_components_VirGLRendererComponent_destroyClient(JNIEnv *env, jobject obj, jlong clientPtr) {
-   struct virgl_client *client = (struct virgl_client*)clientPtr;
+   struct virgl_client *client = (struct virgl_client*)(uintptr_t)clientPtr;
    virgl_server_destroy_client(&client);
 }
 
 JNIEXPORT void JNICALL
 Java_com_winlator_xenvironment_components_VirGLRendererComponent_destroyRenderer(JNIEnv *env, jobject obj, jlong clientPtr) {
-   virgl_server_destroy_renderer((struct virgl_client*)clientPtr);
+   virgl_server_destroy_renderer((struct virgl_client*)(uintptr_t)clientPtr);
 }

@@ -634,7 +634,7 @@ VkResult ShaderInspector_inspectShaderStages(ShaderInspector* shaderInspector, V
 
     for (int i = 0, j; i < stageCount; i++) {
         VkPipelineShaderStageCreateInfo* stageInfo = &stageInfos[i];
-        ShaderModule* shaderModule = (ShaderModule*)stageInfo->module;
+        ShaderModule* shaderModule = VT_NDHANDLE_TO_PTR(ShaderModule*, stageInfo->module);
         if (!shaderModule) continue;
 
         if (!shaderModule->module) {
@@ -677,7 +677,7 @@ VkResult ShaderInspector_inspectShaderStages(ShaderInspector* shaderInspector, V
 
     for (int i = 0; i < stageCount; i++) {
         VkPipelineShaderStageCreateInfo* stageInfo = &stageInfos[i];
-        ShaderModule* shaderModule = (ShaderModule*)stageInfo->module;
+        ShaderModule* shaderModule = VT_NDHANDLE_TO_PTR(ShaderModule*, stageInfo->module);
         if (!shaderModule) continue;
 
         MEMFREE(shaderModule->code);

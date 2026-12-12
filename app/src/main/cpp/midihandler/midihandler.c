@@ -1,5 +1,8 @@
 #include <stdbool.h>
+#include <stdint.h>
+#ifndef WINLATOR_MIDI_STUB
 #include <fluidsynth.h>
+#endif
 #include <jni.h>
 #include <string.h>
 #include <android/log.h>
@@ -11,6 +14,18 @@
 
 #define println(...) __android_log_print(ANDROID_LOG_DEBUG, "System.out", __VA_ARGS__)
 
+#ifdef WINLATOR_MIDI_STUB
+typedef struct MIDIHandler { int unused; } MIDIHandler;
+static MIDIHandler* MIDIHandler_allocate(void) { return NULL; }
+static void MIDIHandler_destroy(MIDIHandler* midiHandler) { (void)midiHandler; }
+static void MIDIHandler_noteOn(MIDIHandler* midiHandler, int channel, int note, int velocity) { (void)midiHandler; (void)channel; (void)note; (void)velocity; }
+static void MIDIHandler_noteOff(MIDIHandler* midiHandler, int channel, int note) { (void)midiHandler; (void)channel; (void)note; }
+static void MIDIHandler_keyPressure(MIDIHandler* midiHandler, int channel, int key, int value) { (void)midiHandler; (void)channel; (void)key; (void)value; }
+static void MIDIHandler_programChange(MIDIHandler* midiHandler, int channel, int program) { (void)midiHandler; (void)channel; (void)program; }
+static void MIDIHandler_controlChange(MIDIHandler* midiHandler, int channel, int control, int value) { (void)midiHandler; (void)channel; (void)control; (void)value; }
+static void MIDIHandler_pitchBend(MIDIHandler* midiHandler, int channel, int value) { (void)midiHandler; (void)channel; (void)value; }
+static void MIDIHandler_loadSoundFont(MIDIHandler* midiHandler, const char* path) { (void)midiHandler; (void)path; }
+#else
 typedef struct MIDIHandler {
     fluid_settings_t* settings;
     fluid_synth_t* synth;
@@ -108,57 +123,60 @@ static void MIDIHandler_loadSoundFont(MIDIHandler* midiHandler, const char* path
     }
 }
 
+#endif
+
 JNIEXPORT jlong JNICALL
 Java_com_winlator_winhandler_MIDIHandler_nativeAllocate(JNIEnv *env, jobject obj) {
     MIDIHandler* midiHandler = MIDIHandler_allocate();
-    return (jlong)midiHandler;
+    return (jlong)(uintptr_t)midiHandler;
 }
 
 JNIEXPORT void JNICALL
 Java_com_winlator_winhandler_MIDIHandler_destroy(JNIEnv *env, jobject obj,
                                                  jlong nativePtr) {
-    MIDIHandler_destroy((MIDIHandler*)nativePtr);
+    MIDIHandler_destroy((MIDIHandler*)(uintptr_t)nativePtr);
 }
 
 JNIEXPORT void JNICALL
 Java_com_winlator_winhandler_MIDIHandler_noteOn(JNIEnv *env, jobject obj, jlong nativePtr,
                                                 jint channel, jint note, jint velocity) {
-    MIDIHandler_noteOn((MIDIHandler*)nativePtr, channel, note, velocity);
+    MIDIHandler_noteOn((MIDIHandler*)(uintptr_t)nativePtr, channel, note, velocity);
 }
 
 JNIEXPORT void JNICALL
 Java_com_winlator_winhandler_MIDIHandler_noteOff(JNIEnv *env, jobject obj, jlong nativePtr,
                                                  jint channel, jint note) {
-    MIDIHandler_noteOff((MIDIHandler*)nativePtr, channel, note);
+    MIDIHandler_noteOff((MIDIHandler*)(uintptr_t)nativePtr, channel, note);
 }
 
 JNIEXPORT void JNICALL
 Java_com_winlator_winhandler_MIDIHandler_loadSoundFont(JNIEnv *env, jobject obj, jlong nativePtr,
                                                        jstring soundfontPath) {
     const char* path = (*env)->GetStringUTFChars(env, soundfontPath, NULL);
-    MIDIHandler_loadSoundFont((MIDIHandler*)nativePtr, path);
+    MIDIHandler_loadSoundFont((MIDIHandler*)(uintptr_t)nativePtr, path);
+    (*env)->ReleaseStringUTFChars(env, soundfontPath, path);
 }
 
 JNIEXPORT void JNICALL
 Java_com_winlator_winhandler_MIDIHandler_programChange(JNIEnv *env, jobject obj, jlong nativePtr,
                                                        jint channel, jint program) {
-    MIDIHandler_programChange((MIDIHandler*)nativePtr, channel, program);
+    MIDIHandler_programChange((MIDIHandler*)(uintptr_t)nativePtr, channel, program);
 }
 
 JNIEXPORT void JNICALL
 Java_com_winlator_winhandler_MIDIHandler_controlChange(JNIEnv *env, jobject obj, jlong nativePtr,
                                                        jint channel, jint control, jint value) {
-    MIDIHandler_controlChange((MIDIHandler*)nativePtr, channel, control, value);
+    MIDIHandler_controlChange((MIDIHandler*)(uintptr_t)nativePtr, channel, control, value);
 }
 
 JNIEXPORT void JNICALL
 Java_com_winlator_winhandler_MIDIHandler_pitchBend(JNIEnv *env, jobject obj, jlong nativePtr,
                                                    jint channel, jint value) {
-    MIDIHandler_pitchBend((MIDIHandler*)nativePtr, channel, value);
+    MIDIHandler_pitchBend((MIDIHandler*)(uintptr_t)nativePtr, channel, value);
 }
 
 JNIEXPORT void JNICALL
 Java_com_winlator_winhandler_MIDIHandler_keyPressure(JNIEnv *env, jobject obj, jlong nativePtr,
                                                      jint channel, jint key, jint value) {
-    MIDIHandler_keyPressure((MIDIHandler*)nativePtr, channel, key, value);
+    MIDIHandler_keyPressure((MIDIHandler*)(uintptr_t)nativePtr, channel, key, value);
 }

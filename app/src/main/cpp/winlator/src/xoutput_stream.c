@@ -1,4 +1,5 @@
 #include <malloc.h>
+#include <stdint.h>
 #include <string.h>
 #include <jni.h>
 #include <unistd.h>
@@ -62,48 +63,48 @@ JNIEXPORT jlong JNICALL
 Java_com_winlator_xconnector_XOutputStream_nativeAllocate(JNIEnv *env, jobject obj, jint fd,
                                                           jint initialCapacity) {
     XOutputStream* outputStream = XOutputStream_allocate(fd, initialCapacity);
-    return (jlong)outputStream;
+    return (jlong)(uintptr_t)outputStream;
 }
 
 JNIEXPORT void JNICALL
 Java_com_winlator_xconnector_XOutputStream_setAncillaryFd(jlong nativePtr, jint ancillaryFd) {
-    ((XOutputStream*)nativePtr)->ancillaryFd = ancillaryFd;
+    ((XOutputStream*)(uintptr_t)nativePtr)->ancillaryFd = ancillaryFd;
 }
 
 JNIEXPORT void JNICALL
 Java_com_winlator_xconnector_XOutputStream_writeByte(jlong nativePtr, jbyte value) {
-    XOutputStream* outputStream = (XOutputStream*)nativePtr;
+    XOutputStream* outputStream = (XOutputStream*)(uintptr_t)nativePtr;
     ensureSpaceIsAvailable(outputStream, 1);
     *(jbyte*)(outputStream->buffer.data + outputStream->buffer.position++) = value;
 }
 
 JNIEXPORT void JNICALL
 Java_com_winlator_xconnector_XOutputStream_writeShort(jlong nativePtr, jshort value) {
-    XOutputStream* outputStream = (XOutputStream*)nativePtr;
+    XOutputStream* outputStream = (XOutputStream*)(uintptr_t)nativePtr;
     ensureSpaceIsAvailable(outputStream, 2);
-    *(jshort*)(outputStream->buffer.data + outputStream->buffer.position) = value;
+    memcpy(outputStream->buffer.data + outputStream->buffer.position, &value, sizeof(jshort));
     outputStream->buffer.position += 2;
 }
 
 JNIEXPORT void JNICALL
 Java_com_winlator_xconnector_XOutputStream_writeInt(jlong nativePtr, jint value) {
-    XOutputStream* outputStream = (XOutputStream*)nativePtr;
+    XOutputStream* outputStream = (XOutputStream*)(uintptr_t)nativePtr;
     ensureSpaceIsAvailable(outputStream, 4);
-    *(jint*)(outputStream->buffer.data + outputStream->buffer.position) = value;
+    memcpy(outputStream->buffer.data + outputStream->buffer.position, &value, sizeof(jint));
     outputStream->buffer.position += 4;
 }
 
 JNIEXPORT void JNICALL
 Java_com_winlator_xconnector_XOutputStream_writeLong(jlong nativePtr, jlong value) {
-    XOutputStream* outputStream = (XOutputStream*)nativePtr;
+    XOutputStream* outputStream = (XOutputStream*)(uintptr_t)nativePtr;
     ensureSpaceIsAvailable(outputStream, 8);
-    *(jlong*)(outputStream->buffer.data + outputStream->buffer.position) = value;
+    memcpy(outputStream->buffer.data + outputStream->buffer.position, &value, sizeof(jlong));
     outputStream->buffer.position += 8;
 }
 
 JNIEXPORT void JNICALL
 Java_com_winlator_xconnector_XOutputStream_writePad(jlong nativePtr, jint length) {
-    XOutputStream* outputStream = (XOutputStream*)nativePtr;
+    XOutputStream* outputStream = (XOutputStream*)(uintptr_t)nativePtr;
     ensureSpaceIsAvailable(outputStream, length);
     memset(outputStream->buffer.data + outputStream->buffer.position, 0, length);
     outputStream->buffer.position += length;
@@ -112,7 +113,7 @@ Java_com_winlator_xconnector_XOutputStream_writePad(jlong nativePtr, jint length
 JNIEXPORT void JNICALL
 Java_com_winlator_xconnector_XOutputStream_writeAt(JNIEnv *env, jclass obj,
                                                    jlong nativePtr, jint position, jbyteArray data) {
-    XOutputStream* outputStream = (XOutputStream*)nativePtr;
+    XOutputStream* outputStream = (XOutputStream*)(uintptr_t)nativePtr;
     jbyte* dataPtr = (*env)->GetByteArrayElements(env, data, 0);
     jsize length = (*env)->GetArrayLength(env, data);
     memcpy(outputStream->buffer.data + position, dataPtr, length);
@@ -123,25 +124,25 @@ JNIEXPORT void JNICALL
 Java_com_winlator_xconnector_XOutputStream_writeByteBuffer(JNIEnv *env, jclass obj,
                                                            jlong nativePtr, jobject data,
                                                            jint offset, jint length) {
-    XOutputStream* outputStream = (XOutputStream*)nativePtr;
+    XOutputStream* outputStream = (XOutputStream*)(uintptr_t)nativePtr;
     void* dataAddr = (*env)->GetDirectBufferAddress(env, data);
     ensureSpaceIsAvailable(outputStream, length);
-    memcpy(outputStream->buffer.data + outputStream->buffer.position, dataAddr + offset, length);
+    memcpy(outputStream->buffer.data + outputStream->buffer.position, (const uint8_t*)dataAddr + offset, length);
     outputStream->buffer.position += length;
 }
 
 JNIEXPORT jboolean JNICALL
 Java_com_winlator_xconnector_XOutputStream_sendData(jlong nativePtr) {
-    return XOutputStream_send((XOutputStream*)nativePtr);
+    return XOutputStream_send((XOutputStream*)(uintptr_t)nativePtr);
 }
 
 JNIEXPORT void JNICALL
 Java_com_winlator_xconnector_XOutputStream_destroy(jlong nativePtr) {
-    XOutputStream_destroy((XOutputStream*)nativePtr);
+    XOutputStream_destroy((XOutputStream*)(uintptr_t)nativePtr);
 }
 
 JNIEXPORT jint JNICALL
 Java_com_winlator_xconnector_XOutputStream_length(jlong nativePtr) {
-    XOutputStream* outputStream = (XOutputStream*)nativePtr;
+    XOutputStream* outputStream = (XOutputStream*)(uintptr_t)nativePtr;
     return outputStream->buffer.position;
 }
