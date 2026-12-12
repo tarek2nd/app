@@ -16,7 +16,7 @@ typedef VkPipelineStageFlags2 __attribute__((aligned(1))) vt_vk_stageflags2_u;
 typedef VkAccessFlags2 __attribute__((aligned(1))) vt_vk_accessflags2_u;
 typedef VkFormatFeatureFlags2 __attribute__((aligned(1))) vt_vk_formatflags2_u;
 
-#define VT_UNALIGNED_LVALUE(type, ptr) (*(type __attribute__((aligned(1))) *)(ptr))
+#define VT_UNALIGNED_LVALUE(type, ptr) (((struct __attribute__((packed)) { type value; } *)(ptr))->value)
 
 static inline int vt_sizeof_VkHandle(const void* val) {
     (void)val;
