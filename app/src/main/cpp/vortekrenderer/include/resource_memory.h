@@ -15,7 +15,6 @@ typedef enum ResourceMemoryType {
 typedef struct ResourceMemory {
     int fd;
     AHardwareBuffer* hardwareBuffer;
-    VkBuffer buffer;
     VkDeviceMemory memory;
     VkDeviceSize allocationSize;
 } ResourceMemory;

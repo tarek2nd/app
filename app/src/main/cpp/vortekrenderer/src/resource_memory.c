@@ -8,10 +8,16 @@ extern DeviceMemoryInfo deviceMemoryInfo;
 
 static ResourceMemory* internalAllocate() {
     ResourceMemory* resourceMemory = calloc(1, sizeof(ResourceMemory));
-    resourceMemory->buffer = VK_NULL_HANDLE;
     resourceMemory->memory = VK_NULL_HANDLE;
     resourceMemory->fd = -1;
     return resourceMemory;
+}
+
+static void closeFd(int* fd) {
+    if (*fd >= 0) {
+        close(*fd);
+        *fd = -1;
+    }
 }
 
 static AHardwareBuffer* allocateHardwareBuffer(int size) {
@@ -55,44 +61,13 @@ ResourceMemory* ResourceMemory_allocate(VkContext* context, VkDevice device, VkM
         }
 
         if (hasExternalMemoryFd) {
-            VkExternalMemoryBufferCreateInfo externalMemoryBufferInfo = {0};
-            externalMemoryBufferInfo.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO;
-            externalMemoryBufferInfo.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
-
-            VkBufferCreateInfo bufferInfo = {0};
-            bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-            bufferInfo.pNext = &externalMemoryBufferInfo;
-            bufferInfo.size = memoryInfo->allocationSize;
-            bufferInfo.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
-                               VK_BUFFER_USAGE_TRANSFER_DST_BIT |
-                               VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT |
-                               VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT |
-                               VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT |
-                               VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-                               VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
-                               VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
-                               VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
-            bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-
-            result = vulkanWrapper.vkCreateBuffer(device, &bufferInfo, NULL, &resourceMemory->buffer);
-            if (result != VK_SUCCESS) goto error;
-
-            VkMemoryRequirements memReqs = {0};
-            vulkanWrapper.vkGetBufferMemoryRequirements(device, resourceMemory->buffer, &memReqs);
-
             VkExportMemoryAllocateInfo exportMemoryInfo = {0};
             exportMemoryInfo.sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO;
             exportMemoryInfo.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
-
-            VkMemoryDedicatedAllocateInfo memoryDedicatedInfo = {0};
-            memoryDedicatedInfo.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO;
-            memoryDedicatedInfo.pNext = &exportMemoryInfo;
-            memoryDedicatedInfo.image = VK_NULL_HANDLE;
-            memoryDedicatedInfo.buffer = resourceMemory->buffer;
-
-            memoryInfo->pNext = &memoryDedicatedInfo;
-            memoryInfo->allocationSize = memReqs.size;
+            exportMemoryInfo.pNext = memoryInfo->pNext;
+            memoryInfo->pNext = &exportMemoryInfo;
             result = vulkanWrapper.vkAllocateMemory(device, memoryInfo, NULL, &resourceMemory->memory);
+            memoryInfo->pNext = exportMemoryInfo.pNext;
             if (result != VK_SUCCESS) goto error;
 
             VkMemoryGetFdInfoKHR getFdInfo = {0};
@@ -102,7 +77,10 @@ ResourceMemory* ResourceMemory_allocate(VkContext* context, VkDevice device, VkM
 
             int fd = -1;
             result = vulkanWrapper.vkGetMemoryFd(device, &getFdInfo, &fd);
-            if (result != VK_SUCCESS || fd <= 0) goto error;
+            if (result != VK_SUCCESS || fd < 0) {
+                closeFd(&fd);
+                goto error;
+            }
             resourceMemory->fd = fd;
         }
         else {
@@ -113,23 +91,30 @@ ResourceMemory* ResourceMemory_allocate(VkContext* context, VkDevice device, VkM
             bool useExternalMemoryAHB = !hasExternalMemoryDMABuf;
             if (hasExternalMemoryDMABuf) {
                 int fd = dmabuf_alloc(memoryInfo->allocationSize);
-                if (fd > 0) {
+                if (fd >= 0) {
                     int dupFd = dup(fd);
-                    VkImportMemoryFdInfoKHR memoryImportInfo = {0};
-                    memoryImportInfo.sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR;
-                    memoryImportInfo.fd = dupFd;
-                    memoryImportInfo.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
+                    if (dupFd >= 0) {
+                        VkImportMemoryFdInfoKHR memoryImportInfo = {0};
+                        memoryImportInfo.sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR;
+                        memoryImportInfo.fd = dupFd;
+                        memoryImportInfo.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
 
-                    memoryInfo->pNext = &memoryImportInfo;
-                    result = vulkanWrapper.vkAllocateMemory(device, memoryInfo, NULL, &resourceMemory->memory);
-                    if (result == VK_SUCCESS) {
-                        resourceMemory->fd = fd;
+                        memoryImportInfo.pNext = memoryInfo->pNext;
+                        memoryInfo->pNext = &memoryImportInfo;
+                        result = vulkanWrapper.vkAllocateMemory(device, memoryInfo, NULL, &resourceMemory->memory);
+                        memoryInfo->pNext = memoryImportInfo.pNext;
+                        if (result == VK_SUCCESS) {
+                            resourceMemory->fd = fd;
+                            fd = -1;
+                            dupFd = -1;
+                        }
+                        else {
+                            useExternalMemoryAHB = true;
+                        }
                     }
-                    else {
-                        CLOSEFD(fd);
-                        CLOSEFD(dupFd);
-                        useExternalMemoryAHB = true;
-                    }
+                    else useExternalMemoryAHB = true;
+                    closeFd(&fd);
+                    closeFd(&dupFd);
                 }
                 else useExternalMemoryAHB = true;
             }
@@ -140,14 +125,16 @@ ResourceMemory* ResourceMemory_allocate(VkContext* context, VkDevice device, VkM
                 resourceMemory->hardwareBuffer = hardwareBuffer;
 
                 int fd = AHardwareBuffer_getFd(hardwareBuffer);
-                if (fd <= 0) goto error;
+                if (fd < 0) goto error;
 
                 VkImportAndroidHardwareBufferInfoANDROID memoryImportInfo = {0};
                 memoryImportInfo.sType = VK_STRUCTURE_TYPE_IMPORT_ANDROID_HARDWARE_BUFFER_INFO_ANDROID;
                 memoryImportInfo.buffer = hardwareBuffer;
 
+                memoryImportInfo.pNext = memoryInfo->pNext;
                 memoryInfo->pNext = &memoryImportInfo;
                 result = vulkanWrapper.vkAllocateMemory(device, memoryInfo, NULL, &resourceMemory->memory);
+                memoryInfo->pNext = memoryImportInfo.pNext;
                 if (result != VK_SUCCESS) goto error;
                 resourceMemory->fd = fd;
             }
@@ -170,12 +157,7 @@ error:
 void ResourceMemory_free(VkContext* context, VkDevice device, ResourceMemory* resourceMemory) {
     if (!resourceMemory) return;
 
-    if (resourceMemory->buffer) {
-        vulkanWrapper.vkDestroyBuffer(device, resourceMemory->buffer, NULL);
-        resourceMemory->buffer = VK_NULL_HANDLE;
-    }
-
-    CLOSEFD(resourceMemory->fd);
+    closeFd(&resourceMemory->fd);
     if (resourceMemory->memory) {
         vulkanWrapper.vkFreeMemory(device, resourceMemory->memory, NULL);
         resourceMemory->memory = VK_NULL_HANDLE;

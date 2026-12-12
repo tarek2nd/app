@@ -413,7 +413,7 @@ void TextureDecoder_destroyImage(TextureDecoder* textureDecoder, VkImage image) 
 }
 
 void TextureDecoder_addBoundBuffer(TextureDecoder* textureDecoder, ResourceMemory* memory, VkBuffer buffer, VkDeviceSize memoryOffset) {
-    if (memory->fd <= 0) return;
+    if (memory->fd < 0) return;
     TextureDecoder_removeBoundBuffer(textureDecoder, buffer);
 
     TextureDecoder_BoundBuffer* boundBuffer = calloc(1, sizeof(TextureDecoder_BoundBuffer));
