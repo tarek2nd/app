@@ -1,5 +1,4 @@
 #include <sys/mman.h>
-#include <inttypes.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -81,7 +80,7 @@ static void internalDestroyImage(VkDevice device, TextureDecoder_Image* targetIm
 
 static bool readCachedImage(TextureDecoder_Image* image, uint64_t hash, void* result) {
     char filename[128] = {0};
-    sprintf(filename, CACHE_DIR "/%" PRIx64 "-%dx%d-%d.imd", hash, image->width, image->height, image->format);
+    sprintf(filename, CACHE_DIR "/%lx-%dx%d-%d.imd", hash, image->width, image->height, image->format);
 
     createDirectory(CACHE_DIR);
     size_t size = image->width * image->height * 4;
@@ -95,7 +94,7 @@ static void writeImageToCache(TextureDecoder* textureDecoder, TextureDecoder_Ima
     char* content = fileGetContents(CACHE_DIR "/.cache-size", NULL, NULL);
     uint64_t currentCacheSize = 0;
     if (content) {
-        currentCacheSize = strtoull(content, NULL, 10);
+        currentCacheSize = strtoll(content, NULL, 10);
         MEMFREE(content);
     }
 
@@ -109,14 +108,14 @@ static void writeImageToCache(TextureDecoder* textureDecoder, TextureDecoder_Ima
     }
 
     char filename[128] = {0};
-    sprintf(filename, CACHE_DIR "/%" PRIx64 "-%dx%d-%d.imd", hash, image->width, image->height, image->format);
+    sprintf(filename, CACHE_DIR "/%lx-%dx%d-%d.imd", hash, image->width, image->height, image->format);
     size_t size = image->width * image->height * 4;
 
     bool success = false;
     if (filePutContents(filename, textureDecoder->decompressedData, size)) {
         currentCacheSize += size;
         char value[32] = {0};
-        sprintf(value, "%" PRIu64, currentCacheSize);
+        sprintf(value, "%ld", currentCacheSize);
         success = filePutContents(CACHE_DIR "/.cache-size", value, strlen(value));
     }
 
@@ -278,11 +277,11 @@ void TextureDecoder_decodeAll(TextureDecoder* textureDecoder) {
         TextureDecoder_Image* dstImage = bufferImageCopy->dstImage;
         if (!srcBuffer || !dstImage) goto out;
 
-        void* bufferData = mmap64(NULL, (size_t)srcBuffer->memory->allocationSize, PROT_READ, MAP_SHARED, srcBuffer->memory->fd, 0);
+        void* bufferData = mmap(NULL, srcBuffer->memory->allocationSize, PROT_READ, MAP_SHARED, srcBuffer->memory->fd, 0);
         if (bufferData == MAP_FAILED) goto out;
 
         VkBufferImageCopy* region = &bufferImageCopy->region;
-        void* imageData = (uint8_t*)bufferData + (size_t)(srcBuffer->memoryOffset + region->bufferOffset);
+        void* imageData = bufferData + (srcBuffer->memoryOffset + region->bufferOffset);
         region->bufferOffset = 0;
 
         int blockSize;

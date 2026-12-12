@@ -1,5 +1,4 @@
 #include <jni.h>
-#include <stdint.h>
 #include <malloc.h>
 #include <android/log.h>
 #include <stdlib.h>
@@ -159,7 +158,7 @@ Java_com_winlator_core_GPUHelper_createOffscreenEGLContext(JNIEnv *env, jclass o
     EGLContext eglContext = eglCreateContext(eglDisplay, eglConfig, sharedContext ? globalEGLContext : NULL, ctxAttribList);
 
     eglMakeCurrent(eglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, eglContext);
-    return (jlong)(uintptr_t)eglContext;
+    return (jlong)eglContext;
 }
 
 JNIEXPORT void JNICALL
@@ -168,5 +167,5 @@ Java_com_winlator_core_GPUHelper_destroyOffscreenEGLContext(JNIEnv *env, jclass 
     if (contextPtr == 0) return;
     EGLDisplay eglDisplay = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     eglMakeCurrent(eglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-    eglDestroyContext(eglDisplay, (EGLContext)(uintptr_t)contextPtr);
+    eglDestroyContext(eglDisplay, (EGLContext)contextPtr);
 }

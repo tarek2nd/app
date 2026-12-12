@@ -344,16 +344,14 @@ static inline uint32_t fnv1aHash32(const void* data, int len) {
 
 // MurmurHash2, 64-bit version, by Austin Appleby
 static inline uint64_t murmurHash64(const char* key, size_t len, uint64_t seed) {
-    const uint64_t kMul = 0xc6a4a7935bd1e995ULL;
+    const uint64_t kMul = 0xc6a4a7935bd1e995UL;
     const int kShift = 47;
     uint64_t hash = seed ^ (len * kMul);
-    const uint8_t* ptr = (const uint8_t*)key;
-    const uint8_t* end = ptr + (len & ~(size_t)7);
+    const uint64_t* ptr = (const uint64_t*)key;
+    const uint64_t* end = ptr + (len / 8);
 
     while (ptr != end) {
-        uint64_t k;
-        memcpy(&k, ptr, sizeof(k));
-        ptr += sizeof(k);
+        uint64_t k = *ptr++;
 
         k *= kMul;
         k ^= k >> kShift;

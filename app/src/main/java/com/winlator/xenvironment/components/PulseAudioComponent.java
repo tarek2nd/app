@@ -75,8 +75,7 @@ public class PulseAudioComponent extends EnvironmentComponent {
 
         File modulesDir = new File(workingDir, "modules");
         EnvVars envVars = new EnvVars();
-        String systemLibDir = Process.is64Bit() ? "/system/lib64" : "/system/lib";
-        envVars.put("LD_LIBRARY_PATH", systemLibDir+":"+nativeLibraryDir+":"+modulesDir);
+        envVars.put("LD_LIBRARY_PATH", "/system/lib64:"+nativeLibraryDir+":"+modulesDir);
         envVars.put("HOME", workingDir);
         envVars.put("TMPDIR", environment.getTmpDir());
 

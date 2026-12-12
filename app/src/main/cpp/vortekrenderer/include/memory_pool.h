@@ -19,18 +19,18 @@ static inline void mp_init(MemoryPool* mp, int maxSize) {
 }
 
 static inline void* mp_alloc(MemoryPool* mp, int size) {
-    int alignedOffset = (mp->size + 7) & ~7;
-    bool isFull = (alignedOffset + size) > mp->maxSize || !mp->data;
+    bool isFull = (mp->size + size) >= mp->maxSize || !mp->data;
     void* chunk;
     if (isFull) {
-        chunk = malloc((size_t)size);
+        chunk = malloc(size);
         ArrayList_add(&mp->allocationList, chunk);
     }
     else {
-        chunk = (uint8_t*)mp->data + alignedOffset;
-        mp->size = alignedOffset + size;
+        chunk = mp->data + mp->size;
+        mp->size += size;
     }
-    if (chunk && size > 0) memset(chunk, 0, (size_t)size);
+
+    memset(chunk, 0, size);
     return chunk;
 }
 

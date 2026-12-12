@@ -1,5 +1,4 @@
 #include <stdbool.h>
-#include <stdint.h>
 #include <jni.h>
 #include <sys/epoll.h>
 #include <sys/poll.h>
@@ -186,7 +185,7 @@ static void* pollThread(void* param) {
     ConnectedClient* client = param;
     loadJMethods(&client->jmethods);
     JMethods* jmethods = &client->jmethods;
-    client->tag = (*jmethods->env)->CallObjectMethod(jmethods->env, jmethods->obj, jmethods->handleNewConnection, (jlong)(uintptr_t)client, client->fd);
+    client->tag = (*jmethods->env)->CallObjectMethod(jmethods->env, jmethods->obj, jmethods->handleNewConnection, (jlong)client, client->fd);
 
     int res;
     do {
@@ -217,7 +216,7 @@ static void XConnectorEpoll_handleNewConnection(XConnectorEpoll* connector, int 
     }
     else {
         addFdToEpoll(connector->epollFd, clientFd, client);
-        client->tag = (*jmethods->env)->CallObjectMethod(jmethods->env, jmethods->obj, jmethods->handleNewConnection, (jlong)(uintptr_t)client, clientFd);
+        client->tag = (*jmethods->env)->CallObjectMethod(jmethods->env, jmethods->obj, jmethods->handleNewConnection, (jlong)client, clientFd);
     }
 }
 
@@ -276,28 +275,28 @@ Java_com_winlator_xconnector_XConnectorEpoll_nativeAllocate(JNIEnv* env, jobject
     XConnectorEpoll* connector = XConnectorEpoll_allocate(env, obj, pathPtr);
 
     (*env)->ReleaseStringUTFChars(env, sockPath, pathPtr);
-    return (jlong)(uintptr_t)connector;
+    return (jlong)connector;
 }
 
 JNIEXPORT void JNICALL
 Java_com_winlator_xconnector_XConnectorEpoll_destroy(JNIEnv *env, jobject obj, jlong nativePtr) {
-    XConnectorEpoll_destroy(env, (XConnectorEpoll*)(uintptr_t)nativePtr);
+    XConnectorEpoll_destroy(env, (XConnectorEpoll*)nativePtr);
 }
 
 JNIEXPORT void JNICALL
 Java_com_winlator_xconnector_XConnectorEpoll_startEpollThread(JNIEnv *env, jobject obj,
                                                               jlong nativePtr, jboolean multithreadedClients) {
-    XConnectorEpoll_startEpollThread((XConnectorEpoll*)(uintptr_t)nativePtr, multithreadedClients);
+    XConnectorEpoll_startEpollThread((XConnectorEpoll*)nativePtr, multithreadedClients);
 }
 
 JNIEXPORT void JNICALL
 Java_com_winlator_xconnector_XConnectorEpoll_stopEpollThread(JNIEnv *env, jobject obj,
                                                              jlong nativePtr) {
-    XConnectorEpoll_stopEpollThread((XConnectorEpoll*)(uintptr_t)nativePtr);
+    XConnectorEpoll_stopEpollThread((XConnectorEpoll*)nativePtr);
 }
 
 JNIEXPORT void JNICALL
 Java_com_winlator_xconnector_XConnectorEpoll_killConnection(JNIEnv *env, jclass obj,
                                                             jlong connectorPtr, jlong clientPtr) {
-    XConnectorEpoll_killConnection((XConnectorEpoll*)(uintptr_t)connectorPtr, (ConnectedClient*)(uintptr_t)clientPtr);
+    XConnectorEpoll_killConnection((XConnectorEpoll*)connectorPtr, (ConnectedClient*)clientPtr);
 }

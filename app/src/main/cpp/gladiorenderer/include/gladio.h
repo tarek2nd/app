@@ -236,7 +236,7 @@ static inline int getGLCallParamsCount(GLenum pname, bool* isColor) {
             if (!imageData && !pixelUnpackBuffer) dataSize = 0; \
             ArrayBuffer_putInt(&outputBuffer, dataSize); \
         } \
-        if (pixelUnpackBuffer) ArrayBuffer_putInt(&outputBuffer, (int)(uintptr_t)imageData); \
+        if (pixelUnpackBuffer) ArrayBuffer_putInt(&outputBuffer, (uint64_t)imageData); \
         GL_SEND_CHECKED(requestCode, outputBuffer.buffer, outputBuffer.size); \
         if (pixelUnpackBuffer) { \
             GL_RECV_CHECKED(); \

@@ -19,7 +19,7 @@
 
 int ashmemCreateRegion(const char* name, int64_t size) {
 #if __ANDROID_API__ >= 26
-    int fd = ASharedMemory_create(name, (size_t)size);
+    int fd = ASharedMemory_create(name, size);
     if (fd < 0) return -1;
     return fd;
 #else
@@ -43,29 +43,19 @@ error:
 #endif
 }
 
-#ifndef __NR_memfd_create
-#if defined(__aarch64__)
-#define __NR_memfd_create 279
-#elif defined(__arm__)
-#define __NR_memfd_create 385
-#endif
-#endif
-
-static int winlator_memfd_create(const char *name, unsigned int flags) {
+static int memfd_create(const char *name, unsigned int flags) {
 #ifdef __NR_memfd_create
-    return (int)syscall(__NR_memfd_create, name, flags);
+    return syscall(__NR_memfd_create, name, flags);
 #else
-    (void)name;
-    (void)flags;
     return -1;
 #endif
 }
 
 int createMemoryFd(const char* name, int64_t size) {
-    int fd = winlator_memfd_create(name, MFD_ALLOW_SEALING);
+    int fd = memfd_create(name, MFD_ALLOW_SEALING);
     if (fd < 0) return -1;
 
-    int res = ftruncate64(fd, (off64_t)size);
+    int res = ftruncate(fd, size);
     if (res < 0) {
         close(fd);
         return -1;
@@ -84,7 +74,7 @@ Java_com_winlator_sysvshm_SysVSharedMemory_ashmemCreateRegion(JNIEnv *env, jobje
 
 JNIEXPORT jobject JNICALL
 Java_com_winlator_sysvshm_SysVSharedMemory_mapSHMSegment(JNIEnv *env, jobject obj, jint fd, jlong size, jint offset, jboolean readonly) {
-    char *data = mmap64(NULL, (size_t)size, readonly ? PROT_READ : PROT_WRITE | PROT_READ, MAP_SHARED, fd, (off64_t)(uint32_t)offset);
+    char *data = mmap(NULL, size, readonly ? PROT_READ : PROT_WRITE | PROT_READ, MAP_SHARED, fd, offset);
     if (data == MAP_FAILED) return NULL;
     return (*env)->NewDirectByteBuffer(env, data, size);
 }
@@ -93,7 +83,7 @@ JNIEXPORT void JNICALL
 Java_com_winlator_sysvshm_SysVSharedMemory_unmapSHMSegment(JNIEnv *env, jobject obj, jobject data,
                                                            jlong size) {
     char *dataAddr = (*env)->GetDirectBufferAddress(env, data);
-    munmap(dataAddr, (size_t)size);
+    munmap(dataAddr, size);
 }
 
 JNIEXPORT jint JNICALL

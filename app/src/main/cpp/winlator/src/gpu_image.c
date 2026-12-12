@@ -1,5 +1,4 @@
 #include <android/log.h>
-#include <stdint.h>
 #include <android/hardware_buffer.h>
 #include <android/native_window.h>
 
@@ -79,19 +78,19 @@ Java_com_winlator_renderer_GPUImage_createHardwareBuffer(JNIEnv *env, jclass obj
             (*env)->CallVoidMethod(env, obj, setNativeHandle, fd);
         }
     }
-    return (jlong)(uintptr_t)hardwareBuffer;
+    return (jlong)hardwareBuffer;
 }
 
 JNIEXPORT jlong JNICALL
 Java_com_winlator_renderer_GPUImage_createImageKHR(JNIEnv *env, jclass obj,
                                                    jlong hardwareBufferPtr, jint textureId) {
-    return (jlong)(uintptr_t)createImageKHR((AHardwareBuffer*)(uintptr_t)hardwareBufferPtr, textureId);
+    return (jlong)createImageKHR((AHardwareBuffer*)hardwareBufferPtr, textureId);
 }
 
 JNIEXPORT void JNICALL
 Java_com_winlator_renderer_GPUImage_destroyHardwareBuffer(JNIEnv *env, jclass obj,
                                                           jlong hardwareBufferPtr, jboolean locked) {
-    AHardwareBuffer* hardwareBuffer = (AHardwareBuffer*)(uintptr_t)hardwareBufferPtr;
+    AHardwareBuffer* hardwareBuffer = (AHardwareBuffer*)hardwareBufferPtr;
     if (hardwareBuffer) {
         if (locked) {
             AHardwareBuffer_unlock(hardwareBuffer, NULL);
@@ -104,20 +103,20 @@ Java_com_winlator_renderer_GPUImage_destroyHardwareBuffer(JNIEnv *env, jclass ob
 JNIEXPORT jobject JNICALL
 Java_com_winlator_renderer_GPUImage_lockHardwareBuffer(JNIEnv *env, jclass obj,
                                                        jlong hardwareBufferPtr) {
-    AHardwareBuffer* hardwareBuffer = (AHardwareBuffer*)(uintptr_t)hardwareBufferPtr;
+    AHardwareBuffer* hardwareBuffer = (AHardwareBuffer*)hardwareBufferPtr;
     void *virtualAddr;
     AHardwareBuffer_lock(hardwareBuffer, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, NULL, &virtualAddr);
 
     AHardwareBuffer_Desc buffDesc = {0};
     AHardwareBuffer_describe(hardwareBuffer, &buffDesc);
 
-    jlong size = (jlong)buffDesc.stride * (jlong)buffDesc.height * 4;
+    jlong size = buffDesc.stride * buffDesc.height * 4;
     return (*env)->NewDirectByteBuffer(env, virtualAddr, size);
 }
 
 JNIEXPORT void JNICALL
 Java_com_winlator_renderer_GPUImage_destroyImageKHR(JNIEnv *env, jclass obj, jlong imageKHRPtr) {
-    EGLImageKHR imageKHR = (EGLImageKHR)(uintptr_t)imageKHRPtr;
+    EGLImageKHR imageKHR = (EGLImageKHR)imageKHRPtr;
     if (imageKHR) {
         EGLDisplay eglDisplay = eglGetDisplay(EGL_DEFAULT_DISPLAY);
         eglDestroyImageKHR(eglDisplay, imageKHR);

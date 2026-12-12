@@ -3,8 +3,8 @@
 #define MAX(a, b) (((a)>(b))?(a):(b))
 #define CLAMP(x, low, high) (((x)>(high))?(high):(((x)<(low))?(low):(x)))
 #define PACK16(a, b) (a << 16) | (b & 0xffff)
-#define PACK32(a, b) (((int64_t)(a) << 32) | ((uint64_t)(uint32_t)(b) & 0xffffffffULL))
-#define UNPACK32(packed, a, b) int a = (int)((uint64_t)(packed) >> 32); int b = (int)((uint64_t)(packed) & 0xffffffffULL)
+#define PACK32(a, b) ((int64_t)a << 32) | (b & 0xffffffffl)
+#define UNPACK32(packed, a, b) int a = (int)(packed >> 32); int b = (int)(packed & 0xffffffffl)
 #define IS_POWER_OF_TWO(n) ((n > 0) && ((n & (n - 1)) == 0))
 #define SWAP(a, b, type) do { type tmp = a; a = b; b = tmp; } while (0)
 #define BITMASK_SET(bits, flag) bits |= flag
@@ -12,7 +12,7 @@
 #define GETEXP(x) (31 - __builtin_clz(x))
 
 #define APP_CACHE_DIR "/data/data/com.winlator/cache"
-#if defined(__LP64__) || defined(__aarch64__) || defined(__x86_64__)
+#if defined(__LP64__)
 #define LIBVULKAN_PATH "/system/lib64/libvulkan.so"
 #else
 #define LIBVULKAN_PATH "/system/lib/libvulkan.so"
@@ -40,7 +40,6 @@
 #define WINLATOR_H
 
 #include <unistd.h>
-#include <stdint.h>
 #include <syscall.h>
 
 static inline pid_t currentThreadId() {

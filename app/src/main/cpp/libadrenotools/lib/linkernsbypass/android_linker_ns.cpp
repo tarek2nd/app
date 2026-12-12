@@ -73,8 +73,6 @@ void *linkernsbypass_namespace_dlopen(const char *filename, int flags, android_n
 #ifndef __NR_memfd_create
     #if defined(__aarch64__)
         #define __NR_memfd_create 279
-    #elif defined(__arm__)
-        #define __NR_memfd_create 385
     #else
         #error Unsupported target architecture!
     #endif
@@ -134,96 +132,35 @@ __attribute__((constructor)) static void resolve_linker_symbols() {
     if (android_get_device_api_level() < 28)
         return;
 
-    // Locate the internal __loader_dlopen handler on arm64-v8a and armeabi-v7a
-    auto loader_dlopen{[]() -> loader_dlopen_t {
-        constexpr size_t MaxScanInstructions{64};
-        if (auto directSym{reinterpret_cast<loader_dlopen_t>(dlsym(RTLD_DEFAULT, "__loader_dlopen"))})
-            return directSym;
-
-#if defined(__aarch64__)
+    // ARM64 specific function walking to locate the internal dlopen handler
+    auto loader_dlopen{[]() {
         union BranchLinked {
             uint32_t raw;
 
             struct {
                 int32_t offset : 26; //!< 26-bit branch offset
-                uint8_t sig : 6;     //!< 6-bit signature
+                uint8_t sig : 6;  //!< 6-bit signature
             };
 
-            bool Verify() const {
+            bool Verify() {
                 return sig == 0x25;
             }
         };
         static_assert(sizeof(BranchLinked) == 4, "BranchLinked is wrong size");
 
-        // Some devices ship with --X mapping for executables so work around that
+        // Some devices ship with --X mapping for exexecutables so work around that
         mprotect(align_ptr(reinterpret_cast<void *>(&dlopen)), getpagesize(), PROT_WRITE | PROT_READ | PROT_EXEC);
 
-        // dlopen wraps __loader_dlopen passing the return address as the third argument
+        // dlopen is just a wrapper for __loader_dlopen that passes the return address as the third arg hence we can just walk it to find __loader_dlopen
         auto blInstr{reinterpret_cast<BranchLinked *>(&dlopen)};
-        for (size_t i{}; i < MaxScanInstructions; i++, blInstr++) {
-            if (blInstr->Verify())
-                return reinterpret_cast<loader_dlopen_t>(blInstr + blInstr->offset);
-        }
-        return nullptr;
-#elif defined(__arm__)
-        uintptr_t fnAddr{reinterpret_cast<uintptr_t>(&dlopen)};
-        bool isThumb{(fnAddr & 1U) != 0};
-        uintptr_t baseAddr{fnAddr & ~uintptr_t{1}};
+        while (!blInstr->Verify())
+            blInstr++;
 
-        mprotect(align_ptr(reinterpret_cast<void *>(baseAddr)), getpagesize(), PROT_WRITE | PROT_READ | PROT_EXEC);
-
-        if (isThumb) {
-            auto halfwords{reinterpret_cast<const uint16_t *>(baseAddr)};
-            for (size_t i{}; i + 1 < MaxScanInstructions; i++) {
-                uint16_t hw1{halfwords[i]};
-                uint16_t hw2{halfwords[i + 1]};
-                // Thumb-2 32-bit BL (T1) or BLX (T2)
-                bool isBl{(hw1 & 0xF800U) == 0xF000U && (hw2 & 0xD000U) == 0xD000U};
-                bool isBlx{(hw1 & 0xF800U) == 0xF000U && (hw2 & 0xD001U) == 0xC000U};
-                if (isBl || isBlx) {
-                    bool targetIsThumb{isBl};
-                    uint32_t s{(hw1 >> 10) & 1U};
-                    uint32_t j1{(hw2 >> 13) & 1U};
-                    uint32_t j2{(hw2 >> 11) & 1U};
-                    uint32_t i1{(~(j1 ^ s)) & 1U};
-                    uint32_t i2{(~(j2 ^ s)) & 1U};
-                    uint32_t imm10{hw1 & 0x03FFU};
-                    uint32_t imm11{hw2 & 0x07FFU};
-                    int32_t imm{static_cast<int32_t>((s << 24) | (i1 << 23) | (i2 << 22) | (imm10 << 12) | (imm11 << 1))};
-                    // Sign-extend from 25-bit signed immediate
-                    imm = (imm << 7) >> 7;
-                    uintptr_t pc{reinterpret_cast<uintptr_t>(&halfwords[i]) + 4};
-                    if (targetIsThumb)
-                        return reinterpret_cast<loader_dlopen_t>((pc + imm) | uintptr_t{1});
-                    return reinterpret_cast<loader_dlopen_t>((pc & ~uintptr_t{3}) + (imm & ~int32_t{3}));
-                }
-            }
-        } else {
-            auto words{reinterpret_cast<const uint32_t *>(baseAddr)};
-            for (size_t i{}; i < MaxScanInstructions; i++) {
-                uint32_t instr{words[i]};
-                // A32 unconditional BL (0xEBxxxxxx)
-                if ((instr & 0xFF000000U) == 0xEB000000U) {
-                    int32_t imm{static_cast<int32_t>(instr & 0x00FFFFFFU) << 8};
-                    imm >>= 6; // sign-extend 24-bit and multiply by 4
-                    uintptr_t pc{reinterpret_cast<uintptr_t>(&words[i]) + 8};
-                    return reinterpret_cast<loader_dlopen_t>(pc + imm);
-                }
-            }
-        }
-        return nullptr;
-#else
-        return nullptr;
-#endif
+        return reinterpret_cast<loader_dlopen_t>(blInstr + blInstr->offset);
     }()};
 
-    if (!loader_dlopen)
-        return;
-
-#if defined(__aarch64__)
     // Protect the loader_dlopen function to remove the BTI attribute (since this is an internal function that isn't intended to be jumped indirectly to)
-    mprotect(align_ptr(reinterpret_cast<void *>(reinterpret_cast<uintptr_t>(loader_dlopen))), getpagesize(), PROT_WRITE | PROT_READ | PROT_EXEC);
-#endif
+    mprotect(align_ptr(reinterpret_cast<void *>(&loader_dlopen)), getpagesize(), PROT_WRITE | PROT_READ | PROT_EXEC);
 
     // Passing dlopen as a caller address tricks the linker into using the internal unrestricted namespace letting us access libraries that are normally forbidden in the classloader namespace imposed on apps
     auto ldHandle{loader_dlopen("ld-android.so", RTLD_LAZY, reinterpret_cast<void *>(&dlopen))};

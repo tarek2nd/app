@@ -90,23 +90,18 @@ void *adrenotools_open_libvulkan(int dlopenFlags, int featureFlags, const char *
     if (!linkernsbypass_namespace_dlopen("libmain_hook.so", RTLD_GLOBAL, hookNs))
         return nullptr;
 
-#if defined(__LP64__)
-    constexpr const char *systemVulkanPath{"/system/lib64/libvulkan.so"};
-#else
-    constexpr const char *systemVulkanPath{"/system/lib/libvulkan.so"};
-#endif
-    return linkernsbypass_namespace_dlopen_unique(systemVulkanPath, tmpLibDir, dlopenFlags, hookNs);
+    return linkernsbypass_namespace_dlopen_unique("/system/lib64/libvulkan.so", tmpLibDir, dlopenFlags, hookNs);
 }
 
 bool adrenotools_import_user_mem(void *handle, void *hostPtr, uint64_t size) {
     auto importMapping{reinterpret_cast<adrenotools_gpu_mapping *>(handle)};
 
     kgsl_gpuobj_import_useraddr addr{
-        .virtaddr = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(hostPtr)),
+        .virtaddr = reinterpret_cast<uint64_t>(hostPtr),
     };
 
     kgsl_gpuobj_import userMemImport{
-        .priv = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(&addr)),
+        .priv = reinterpret_cast<uint64_t>(&addr),
         .priv_len = size,
         .flags = KGSL_CACHEMODE_WRITEBACK << KGSL_CACHEMODE_SHIFT | KGSL_MEMFLAGS_IOCOHERENT,
         .type = KGSL_USER_MEM_TYPE_ADDR,
@@ -188,9 +183,9 @@ bool adrenotools_mem_cpu_map(void *handle, void *hostPtr, uint64_t size) {
     if (kgslFd < 0)
         return false;
 
-    mapping->host_ptr = mmap64(hostPtr, static_cast<size_t>(size), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, kgslFd, static_cast<off64_t>(mapping->gpu_addr));
+    mapping->host_ptr = mmap(hostPtr, size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, kgslFd, mapping->gpu_addr);
     close(kgslFd);
-    return mapping->host_ptr != MAP_FAILED && mapping->host_ptr != nullptr;
+    return mapping->host_ptr != nullptr;
 }
 
 bool adrenotools_validate_gpu_mapping(void *handle) {

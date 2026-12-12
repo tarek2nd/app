@@ -13,7 +13,7 @@ static VkObject* internalCreate(VkObjectType type, uint64_t id) {
     VkObject* object = calloc(1, sizeof(VkObject));
     object->type = type;
     object->id = id;
-    object->handle = NULL;
+    object->handle = VK_NULL_HANDLE;
     return object;
 }
 
@@ -51,21 +51,19 @@ void* VkObject_toHandle(VkObject* object) {
     if (object->handle) return object->handle;
 
     char* handle = calloc(2, sizeof(uint64_t));
-    uint64_t ptr = (uint64_t)(uintptr_t)object;
-    memcpy(handle + sizeof(uint64_t), &ptr, sizeof(ptr));
+    *(uint64_t*)(handle + sizeof(uint64_t)) = (uint64_t)object;
     object->handle = handle;
     return handle;
 }
 
 void* VkObject_fromId(uint64_t id) {
-    return id != VKOBJECT_NULL_ID ? (void*)(uintptr_t)id : NULL;
+    return id != VKOBJECT_NULL_ID ? (void*)id : VK_NULL_HANDLE;
 }
 
 VkObject* VkObject_fromHandle(void* handle) {
     if (handle) {
-        uint64_t ptr = 0;
-        memcpy(&ptr, (const char*)handle + sizeof(uint64_t), sizeof(ptr));
-        if (ptr) return (VkObject*)(uintptr_t)ptr;
+        uint64_t ptr = *(uint64_t*)((char*)handle + sizeof(uint64_t));
+        if (ptr) return (VkObject*)ptr;
     }
     return &vkNullObject;
 }

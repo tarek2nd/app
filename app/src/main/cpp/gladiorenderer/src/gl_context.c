@@ -495,7 +495,7 @@ void readVertexArrayElement(GLContext* context, int arrayIdx, int elementIdx) {
 void prepareVertexAttribsForDraw(GLContext* context, GLsizei drawCount, void** outIndices, GLenum indexType, GLint basevertex) {
     if (indexType != GL_NONE) {
         if (GLBuffer_getBound(GL_ELEMENT_ARRAY_BUFFER)) {
-            *outIndices = (void*)(uintptr_t)(uint32_t)ArrayBuffer_getInt(&context->inputBuffer);
+            *outIndices = (void*)(uint64_t)ArrayBuffer_getInt(&context->inputBuffer);
         }
         else *outIndices = ArrayBuffer_getBytes(&context->inputBuffer, drawCount * sizeofGLType(indexType));
     }
@@ -532,12 +532,12 @@ void prepareVertexAttribsForDraw(GLContext* context, GLsizei drawCount, void** o
             if (!currentRenderer->colorSwap) currentRenderer->colorSwap = GLColorSwap_create();
             if (indexType != GL_NONE) {
                 GLBuffer* elementArrayBuffer = GLBuffer_getBound(GL_ELEMENT_ARRAY_BUFFER);
-                const void* indices = elementArrayBuffer ? (const uint8_t*)elementArrayBuffer->mappedData + (uintptr_t)*outIndices : *outIndices;
+                const void* indices = elementArrayBuffer ? elementArrayBuffer->mappedData + (uint64_t)*outIndices : *outIndices;
                 if (range[1] == 0) getDrawIndicesRange(indices, drawCount, indexType, basevertex, range);
                 drawStart = range[0];
                 drawCount = (range[1] - range[0]) + 1;
             }
-            GLColorSwap_run(currentRenderer->colorSwap, vertexAttrib->boundBuffer, vertexAttrib->stride, (int)(uintptr_t)pointer, drawStart, drawCount);
+            GLColorSwap_run(currentRenderer->colorSwap, vertexAttrib->boundBuffer, vertexAttrib->stride, (uint64_t)pointer, drawStart, drawCount);
         }
         else glBindBuffer(GL_ARRAY_BUFFER, vertexAttrib->boundBuffer);
 

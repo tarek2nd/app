@@ -4,7 +4,7 @@
 #include "gl_context.h"
 #include "arb_program.h"
 
-__thread GLRenderer* currentRenderer = NULL;
+thread_local GLRenderer* currentRenderer = NULL;
 
 static void initRaster(GLRenderer* renderer) {
     if (renderer->raster) return;

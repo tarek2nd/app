@@ -36,7 +36,7 @@ extern void checkFormatProperties(VkPhysicalDevice physicalDevice, VkFormat form
 extern void checkImageFormatProperties(VkFormat format, VkImageType type, VkImageTiling tiling, VkImageUsageFlags usage, VkImageCreateFlags flags, VkImageFormatProperties* imageFormatProperties, VkResult* result);
 extern void checkDeviceProperties(VkContext* context, VkPhysicalDeviceProperties* properties, void* pNext);
 extern void checkDeviceFeatures(VkPhysicalDeviceFeatures* features, void* pNext);
-extern void destroyVkObject(VkObjectType type, VkDevice device, uint64_t handle);
+extern void destroyVkObject(VkObjectType type, VkDevice device, void* handle);
 
 #define VK_ENGINE_ID_UNKNOWN 0
 #define VK_ENGINE_ID_DXVK 1

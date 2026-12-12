@@ -479,75 +479,73 @@ void checkDeviceFeatures(VkPhysicalDeviceFeatures* features, void* pNext) {
     }
 }
 
-void destroyVkObject(VkObjectType type, VkDevice device, uint64_t handle) {
+void destroyVkObject(VkObjectType type, VkDevice device, void* handle) {
     if (!handle) return;
     switch (type) {
         case VK_OBJECT_TYPE_INSTANCE:
-            vulkanWrapper.vkDestroyInstance((VkInstance)(uintptr_t)handle, NULL);
+            vulkanWrapper.vkDestroyInstance(handle, NULL);
             break;
         case VK_OBJECT_TYPE_DEVICE:
-            vulkanWrapper.vkDestroyDevice((VkDevice)(uintptr_t)handle, NULL);
+            vulkanWrapper.vkDestroyDevice(handle, NULL);
             break;
         case VK_OBJECT_TYPE_SEMAPHORE:
-            vulkanWrapper.vkDestroySemaphore(device, (VkSemaphore)VkObject_fromId64(handle), NULL);
+            vulkanWrapper.vkDestroySemaphore(device, handle, NULL);
             break;
         case VK_OBJECT_TYPE_FENCE:
-            vulkanWrapper.vkDestroyFence(device, (VkFence)VkObject_fromId64(handle), NULL);
+            vulkanWrapper.vkDestroyFence(device, handle, NULL);
             break;
         case VK_OBJECT_TYPE_BUFFER:
-            vulkanWrapper.vkDestroyBuffer(device, (VkBuffer)VkObject_fromId64(handle), NULL);
+            vulkanWrapper.vkDestroyBuffer(device, handle, NULL);
             break;
         case VK_OBJECT_TYPE_IMAGE:
-            vulkanWrapper.vkDestroyImage(device, (VkImage)VkObject_fromId64(handle), NULL);
+            vulkanWrapper.vkDestroyImage(device, handle, NULL);
             break;
         case VK_OBJECT_TYPE_EVENT:
-            vulkanWrapper.vkDestroyEvent(device, (VkEvent)VkObject_fromId64(handle), NULL);
+            vulkanWrapper.vkDestroyEvent(device, handle, NULL);
             break;
         case VK_OBJECT_TYPE_QUERY_POOL:
-            vulkanWrapper.vkDestroyQueryPool(device, (VkQueryPool)VkObject_fromId64(handle), NULL);
+            vulkanWrapper.vkDestroyQueryPool(device, handle, NULL);
             break;
         case VK_OBJECT_TYPE_BUFFER_VIEW:
-            vulkanWrapper.vkDestroyBufferView(device, (VkBufferView)VkObject_fromId64(handle), NULL);
+            vulkanWrapper.vkDestroyBufferView(device, handle, NULL);
             break;
         case VK_OBJECT_TYPE_IMAGE_VIEW:
-            vulkanWrapper.vkDestroyImageView(device, (VkImageView)VkObject_fromId64(handle), NULL);
+            vulkanWrapper.vkDestroyImageView(device, handle, NULL);
             break;
         case VK_OBJECT_TYPE_SHADER_MODULE: {
-            ShaderModule* shaderModule = (ShaderModule*)(uintptr_t)handle;
+            ShaderModule* shaderModule = handle;
             vulkanWrapper.vkDestroyShaderModule(device, shaderModule->module, NULL);
             MEMFREE(shaderModule->code);
             MEMFREE(shaderModule);
             break;
         }
         case VK_OBJECT_TYPE_PIPELINE_CACHE:
-            vulkanWrapper.vkDestroyPipelineCache(device, (VkPipelineCache)VkObject_fromId64(handle), NULL);
+            vulkanWrapper.vkDestroyPipelineCache(device, handle, NULL);
             break;
         case VK_OBJECT_TYPE_PIPELINE_LAYOUT:
-            vulkanWrapper.vkDestroyPipelineLayout(device, (VkPipelineLayout)VkObject_fromId64(handle), NULL);
+            vulkanWrapper.vkDestroyPipelineLayout(device, handle, NULL);
             break;
         case VK_OBJECT_TYPE_RENDER_PASS:
-            vulkanWrapper.vkDestroyRenderPass(device, (VkRenderPass)VkObject_fromId64(handle), NULL);
+            vulkanWrapper.vkDestroyRenderPass(device, handle, NULL);
             break;
         case VK_OBJECT_TYPE_PIPELINE: {
-            vulkanWrapper.vkDestroyPipeline(device, (VkPipeline)VkObject_fromId64(handle), NULL);
+            vulkanWrapper.vkDestroyPipeline(device, handle, NULL);
             break;
         }
         case VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT:
-            vulkanWrapper.vkDestroyDescriptorSetLayout(device, (VkDescriptorSetLayout)VkObject_fromId64(handle), NULL);
+            vulkanWrapper.vkDestroyDescriptorSetLayout(device, handle, NULL);
             break;
         case VK_OBJECT_TYPE_SAMPLER:
-            vulkanWrapper.vkDestroySampler(device, (VkSampler)VkObject_fromId64(handle), NULL);
+            vulkanWrapper.vkDestroySampler(device, handle, NULL);
             break;
         case VK_OBJECT_TYPE_DESCRIPTOR_POOL:
-            vulkanWrapper.vkDestroyDescriptorPool(device, (VkDescriptorPool)VkObject_fromId64(handle), NULL);
+            vulkanWrapper.vkDestroyDescriptorPool(device, handle, NULL);
             break;
         case VK_OBJECT_TYPE_FRAMEBUFFER:
-            vulkanWrapper.vkDestroyFramebuffer(device, (VkFramebuffer)VkObject_fromId64(handle), NULL);
+            vulkanWrapper.vkDestroyFramebuffer(device, handle, NULL);
             break;
         case VK_OBJECT_TYPE_COMMAND_POOL:
-            vulkanWrapper.vkDestroyCommandPool(device, (VkCommandPool)VkObject_fromId64(handle), NULL);
-            break;
-        default:
+            vulkanWrapper.vkDestroyCommandPool(device, handle, NULL);
             break;
     }
 }

@@ -59,14 +59,9 @@ static void* requestHandlerThread(void* param) {
             context->inputBuffer = extraDataRequest->data;
         }
         else if (requestCode == REQUEST_CODE_GET_PIPELINE_READY) {
-            uint64_t pendingPipelineId = 0;
-            memcpy(&pendingPipelineId, context->inputBuffer + 0, sizeof(uint64_t));
+            uint64_t pendingPipelineId = *(uint64_t*)(context->inputBuffer + 0);
             VkPipeline pipeline = AsyncPipelineManager_getHandle(&context->asyncPipelineManager, pendingPipelineId);
-#if (VK_USE_64_BIT_PTR_DEFINES == 1)
-            uint64_t pipelineId = pipeline ? (uint64_t)(uintptr_t)(pipeline) : 0;
-#else
-            uint64_t pipelineId = pipeline ? (uint64_t)(pipeline) : 0;
-#endif
+            uint64_t pipelineId = pipeline ? (uint64_t)pipeline : 0;
             vt_send(context->clientRing, pipeline ? VK_SUCCESS : VK_NOT_READY, &pipelineId, sizeof(uint64_t));
         }
         else {

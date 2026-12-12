@@ -199,7 +199,7 @@ static void setIdleImageThread(void* param) {
     uint64_t delayNanos = lastIdleTime - now;
     req->swapchain->lastIdleTime = lastIdleTime;
 
-    struct timespec ts = {.tv_sec = (time_t)(delayNanos / 1000000000ULL), .tv_nsec = (long)(delayNanos % 1000000000ULL)};
+    struct timespec ts = {.tv_sec = 0, .tv_nsec = delayNanos};
     nanosleep(&ts, NULL);
 
     swapchainImage->acquired = false;

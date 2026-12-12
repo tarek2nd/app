@@ -9,16 +9,14 @@
 #include "winlator.h"
 
 #define ARRAY_BUFFER_PUT_TYPE(arrayBuffer, type, value) \
-    int targetSize = arrayBuffer->size + (int)sizeof(type); \
+    int targetSize = arrayBuffer->size + sizeof(type); \
     ENSURE_ARRAY_CAPACITY(targetSize, arrayBuffer->capacity, arrayBuffer->buffer, 1); \
-    type _tmpVal = (value); \
-    memcpy(arrayBuffer->buffer + arrayBuffer->size, &_tmpVal, sizeof(type)); \
+    *(type*)(arrayBuffer->buffer + arrayBuffer->size) = value; \
     arrayBuffer->size = targetSize
 
 #define ARRAY_BUFFER_GET_TYPE(arrayBuffer, type) \
-    type value; \
-    memcpy(&value, arrayBuffer->buffer + arrayBuffer->position, sizeof(type)); \
-    arrayBuffer->position += (int)sizeof(type); \
+    type value = *(type*)(arrayBuffer->buffer + arrayBuffer->position); \
+    arrayBuffer->position += sizeof(type); \
     return value
 
 void ArrayBuffer_put(ArrayBuffer* arrayBuffer, char value) {
@@ -647,12 +645,12 @@ void ArrayDeque_free(ArrayDeque* arrayDeque, bool freeValues) {
 
 int ArraySet_indexOf(ArraySet* arraySet, void* value) {
     if (!arraySet->values) return -1;
-    const uintptr_t key = (uintptr_t)value;
+    const uint64_t key = (uint64_t)value;
     int lo = 0, hi = arraySet->size - 1;
 
     while (lo <= hi) {
         int mid = (lo + hi) >> 1;
-        uintptr_t midKey = (uintptr_t)arraySet->values[mid];
+        uint64_t midKey = (uint64_t)arraySet->values[mid];
 
         if (midKey < key) lo = mid + 1;
         else if (midKey > key) hi = mid - 1;

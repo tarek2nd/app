@@ -57,13 +57,10 @@ extern "C" {
 #endif
 
 
-#if defined(PIPE_OS_ANDROID) && !defined(__LP64__) && defined(__ANDROID_API__) && (__ANDROID_API__ >= 21)
-static inline void *os_mmap(void *addr, size_t length, int prot, int flags, int fd, loff_t offset)
-{
-   return mmap64(addr, length, prot, flags, fd, (off64_t)offset);
-}
-#elif defined(PIPE_OS_ANDROID)
+#if defined(PIPE_OS_ANDROID)
+
 extern void *__mmap2(void *, size_t, int, int, int, size_t);
+
 static inline void *os_mmap(void *addr, size_t length, int prot, int flags, int fd, loff_t offset)
 {
    /* offset must be aligned to 4096 (not necessarily the page size) */
