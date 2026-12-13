@@ -198,6 +198,7 @@ ResourceMemory* ResourceMemory_allocate(VkContext* context, VkDevice device, VkM
 
     if (result == VK_SUCCESS) context->totalAllocationSize += memoryInfo->allocationSize;
     resourceMemory->allocationSize = memoryInfo->allocationSize;
+    resourceMemory->memoryTypeIndex = memoryInfo->memoryTypeIndex;
     println("resourceMemory: allocation succeeded object=%p trackedTotal=%llu",
             (void*)resourceMemory, (unsigned long long)context->totalAllocationSize);
     return resourceMemory;
