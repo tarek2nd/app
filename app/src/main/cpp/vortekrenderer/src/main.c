@@ -36,7 +36,6 @@ static void* openVulkanLibrary(JNIEnv* env, jstring nativeLibraryDir, jstring li
     }
     else libvulkan = dlopen(LIBVULKAN_PATH, RTLD_NOW | RTLD_LOCAL);
 
-    if (!libvulkan) println("vortek: unable to open libvulkan: %s", dlerror());
     return libvulkan;
 }
 
@@ -45,10 +44,7 @@ Java_com_winlator_xenvironment_components_VortekRendererComponent_createVkContex
                                                                                   jobject obj,
                                                                                   jint clientFd,
                                                                                   jobject options) {
-    println("Vortek context creation requested clientFd=%d logPath=/sdcard/Documents/Winlator/vortek_log.txt",
-            clientFd);
     VkContext* context = createVkContext(env, obj, clientFd, options);
-    println("Vortek context creation %s context=%p", context ? "succeeded" : "failed", (void*)context);
     return context ? (jlong)(uintptr_t)context : 0;
 }
 
@@ -56,7 +52,6 @@ JNIEXPORT void JNICALL
 Java_com_winlator_xenvironment_components_VortekRendererComponent_destroyVkContext(JNIEnv *env,
                                                                                    jobject obj,
                                                                                    jlong contextPtr) {
-    println("Vortek context destruction requested context=%p", (void*)(uintptr_t)contextPtr);
     destroyVkContext(env, (VkContext*)(uintptr_t)contextPtr);
 }
 
@@ -66,19 +61,8 @@ Java_com_winlator_xenvironment_components_VortekRendererComponent_initVulkanWrap
                                                                                     jstring nativeLibraryDir,
                                                                                     jstring libvulkanPath) {
     void* libvulkan = openVulkanLibrary(env, nativeLibraryDir, libvulkanPath);
-    println("Vulkan loader handle=%p configuredPath=%s", libvulkan,
-            libvulkanPath ? "(custom)" : LIBVULKAN_PATH);
-    if (!libvulkan) {
-        println("Vulkan initialization aborted because the loader could not be opened");
-        return;
-    }
+    if (!libvulkan) return;
     initVulkanWrapper(&vulkanWrapper, libvulkan);
-    if (!vulkanWrapper.vkCreateInstance || !vulkanWrapper.vkGetInstanceProcAddr ||
-        !vulkanWrapper.vkGetDeviceProcAddr) {
-        println("Vulkan initialization failed: missing required loader entry points createInstance=%p getInstanceProcAddr=%p getDeviceProcAddr=%p",
-                (void*)vulkanWrapper.vkCreateInstance, (void*)vulkanWrapper.vkGetInstanceProcAddr,
-                (void*)vulkanWrapper.vkGetDeviceProcAddr);
-    }
 }
 
 JNIEXPORT jboolean JNICALL

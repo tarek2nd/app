@@ -1,7 +1,7 @@
 #define HEADER_SIZE 8
 #define DEVICE_NAME "Vortek (%s)"
 #define ENABLE_VALIDATION_LAYER 0 // FIXME set to 0 and remove libVkLayer_khronos_validation.so from jniLibs
-#define DEBUG_MODE 1
+#define DEBUG_MODE 0
 #define MEMORY_POOL_MAX_SIZE 65536
 #define SERVER_RING_BUFFER_SIZE 4194304
 #define CLIENT_RING_BUFFER_SIZE 262144
@@ -106,10 +106,8 @@
 #include "vulkan/vulkan.h"
 
 #ifdef VT_SERVER
-void vortekLog(const char* format, ...);
-const char* vortekVkResultString(VkResult result);
 #undef println
-#define println(...) vortekLog(__VA_ARGS__)
+#define println(...) ((void)0)
 #endif
 
 #include "request_codes.h"

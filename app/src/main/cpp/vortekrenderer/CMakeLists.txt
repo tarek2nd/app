@@ -11,7 +11,6 @@ include_directories(../libadrenotools/include)
 
 add_library(vortekrenderer SHARED
             src/main.c
-            src/vortek_log.c
             src/vk_object.c
             src/request_handler.c
             src/vulkan_helper.c

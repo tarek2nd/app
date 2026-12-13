@@ -17,7 +17,6 @@ typedef struct ResourceMemory {
     AHardwareBuffer* hardwareBuffer;
     VkDeviceMemory memory;
     VkDeviceSize allocationSize;
-    uint32_t memoryTypeIndex;
 } ResourceMemory;
 
 extern ResourceMemory* ResourceMemory_allocate(VkContext* context, VkDevice device, VkMemoryAllocateInfo* memoryInfo);

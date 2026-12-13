@@ -437,12 +437,6 @@ void vt_handle_vkBindBufferMemory(VkContext* context) {
     ResourceMemory* resourceMemory = VkObject_fromId(memoryId);
 
     VkResult result = vulkanWrapper.vkBindBufferMemory(device, buffer, resourceMemory->memory, memoryOffset);
-    if (result != VK_SUCCESS) {
-        println("vkBindBufferMemory failed buffer=%p memory=%p offset=%llu allocationSize=%llu memoryType=%u result=%d (%s)",
-                (void*)buffer, (void*)resourceMemory->memory, (unsigned long long)memoryOffset,
-                (unsigned long long)resourceMemory->allocationSize, resourceMemory->memoryTypeIndex,
-                result, vortekVkResultString(result));
-    }
 
     if (result == VK_SUCCESS && context->textureDecoder) {
         TextureDecoder_addBoundBuffer(context->textureDecoder, resourceMemory, buffer, memoryOffset);
@@ -478,15 +472,6 @@ void vt_handle_vkBindImageMemory(VkContext* context) {
     ResourceMemory* resourceMemory = VkObject_fromId(memoryId);
 
     VkResult result = vulkanWrapper.vkBindImageMemory(device, image, resourceMemory->memory, memoryOffset);
-    if (result != VK_SUCCESS) {
-        VkMemoryRequirements requirements = {0};
-        vulkanWrapper.vkGetImageMemoryRequirements(device, image, &requirements);
-        println("vkBindImageMemory failed image=%p memory=%p offset=%llu allocationSize=%llu memoryType=%u requiredSize=%llu alignment=%llu compatibleTypes=0x%x result=%d (%s)",
-                (void*)image, (void*)resourceMemory->memory, (unsigned long long)memoryOffset,
-                (unsigned long long)resourceMemory->allocationSize, resourceMemory->memoryTypeIndex,
-                (unsigned long long)requirements.size, (unsigned long long)requirements.alignment,
-                requirements.memoryTypeBits, result, vortekVkResultString(result));
-    }
     vt_send(context->clientRing, result, NULL, 0);
 }
 
