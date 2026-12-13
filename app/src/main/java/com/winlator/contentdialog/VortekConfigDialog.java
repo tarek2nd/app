@@ -63,7 +63,7 @@ public class VortekConfigDialog extends ContentDialog {
         sPresentMode.setSelection(config.getInt("presentMode", DEFAULT_PRESENT_MODE.ordinal()), false);
         AppUtils.setSpinnerSelectionFromIdentifier(sFramerate, config.get("framerate", "0"));
         int debugLevel = config.getInt("debugLevel", VortekRendererComponent.DEFAULT_DEBUG_LEVEL);
-        if (debugLevel < VortekRendererComponent.DEBUG_LEVEL_NONE || debugLevel > VortekRendererComponent.DEBUG_LEVEL_FULL) {
+        if (debugLevel < VortekRendererComponent.DEBUG_LEVEL_NONE || debugLevel > VortekRendererComponent.DEBUG_LEVEL_VERBOSE) {
             debugLevel = VortekRendererComponent.DEFAULT_DEBUG_LEVEL;
         }
         sDebugLevel.setSelection(debugLevel, false);

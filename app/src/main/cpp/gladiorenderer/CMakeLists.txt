@@ -11,6 +11,7 @@ include_directories(../vortekrenderer/include)
 
 add_library(gladiorenderer SHARED
             src/main.c
+            src/gladio_log.c
             src/gl_context.c
             src/gl_renderer.c
             src/request_handler.c

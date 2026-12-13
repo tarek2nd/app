@@ -34,6 +34,7 @@ typedef struct GLContext {
 
     int currentWindowId;
     uint64_t lastPresentNs;
+    uint64_t debugRequestCount;
 } GLContext;
 
 extern GLContext* createGLContext(JNIEnv* env, jobject obj, int clientFd);

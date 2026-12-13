@@ -437,18 +437,27 @@ static void acquireNextImageThread(void* param) {
     int imageIndex = -1;
     uint32_t busyWaitIter = 0;
     while (req->context->status >= 0) {
+        bool failed = false;
         for (int i = 0; i < req->swapchain->imageCount; i++) {
             XWindowSwapchain_Image* swapchainImage = &req->swapchain->images[i];
             if (!swapchainImage->acquired) {
                 if (swapchainImage->fence) {
                     VkResult status = vulkanWrapper.vkGetFenceStatus(req->swapchain->device, swapchainImage->fence);
                     if (status == VK_NOT_READY) continue;
+                    if (status != VK_SUCCESS) {
+                        println("vkGetFenceStatus failed during image acquire image=%d result=%d (%s)",
+                                i, status, vortekVkResultString(status));
+                        result = status;
+                        failed = true;
+                        break;
+                    }
                 }
                 swapchainImage->acquired = true;
                 imageIndex = i;
                 break;
             }
         }
+        if (failed) break;
 
         if (RingBuffer_hasStatus(req->context->clientRing, SWAPCHAIN_STATUS_SUBOPTIMAL)) {
             result = VK_SUBOPTIMAL_KHR;
@@ -482,17 +491,40 @@ static void acquireNextImageThread(void* param) {
             submitInfo.signalSemaphoreCount = 1;
         }
 
-        vulkanWrapper.vkQueueSubmit(req->swapchain->queue, 1, &submitInfo, req->fence);
+        VkResult submitResult = vulkanWrapper.vkQueueSubmit(req->swapchain->queue, 1, &submitInfo, req->fence);
+        if (submitResult != VK_SUCCESS) {
+            println("vkQueueSubmit failed while signaling acquired image index=%d result=%d (%s)",
+                    imageIndex, submitResult, vortekVkResultString(submitResult));
+            result = submitResult;
+            req->swapchain->images[imageIndex].acquired = false;
+            if (submitResult == VK_ERROR_DEVICE_LOST) req->context->status = submitResult;
+        }
     }
 
     char outputBuffer[8];
     *(int*)(outputBuffer + 0) = result;
     *(int*)(outputBuffer + 4) = imageIndex;
-    RingBuffer_write(req->responseRing, outputBuffer, sizeof(outputBuffer));
+    if (!RingBuffer_write(req->responseRing, outputBuffer, sizeof(outputBuffer))) {
+        println("failed to return image-acquire result=%d imageIndex=%d to client ring", result, imageIndex);
+    }
     free(req);
 }
 
 void XWindowSwapchain_acquireNextImage(XWindowSwapchain* swapchain, VkContext* context, uint64_t timeout, VkSemaphore signalSemaphore, VkFence fence, ringid_t ringId) {
+    RingBuffer* responseRing = NULL;
+    if (context && ringId < RING_POOL_ARRAY_LEN) responseRing = context->ringPool[ringId].ring;
+    if (!swapchain || !context || !responseRing) {
+        println("image acquire failed: invalid swapchain=%p context=%p ringId=%u responseRing=%p",
+                (void*)swapchain, (void*)context, ringId, (void*)responseRing);
+        if (responseRing) {
+            int response[2] = {VK_ERROR_INITIALIZATION_FAILED, -1};
+            if (!RingBuffer_write(responseRing, response, sizeof(response))) {
+                println("image acquire failed: cannot return invalid-request error to client");
+            }
+        }
+        return;
+    }
+
     short windowSize[2];
     getWindowSize(swapchain->jmethods, swapchain->windowId, windowSize);
 
@@ -501,7 +533,15 @@ void XWindowSwapchain_acquireNextImage(XWindowSwapchain* swapchain, VkContext* c
     }
 
     AcquireNextImageRequest* acquireNextImageRequest = calloc(1, sizeof(AcquireNextImageRequest));
-    acquireNextImageRequest->responseRing = context->ringPool[ringId].ring;
+    if (!acquireNextImageRequest) {
+        println("image acquire failed: cannot allocate request");
+        int response[2] = {VK_ERROR_OUT_OF_HOST_MEMORY, -1};
+        if (!RingBuffer_write(responseRing, response, sizeof(response))) {
+            println("image acquire failed: cannot return allocation error to client");
+        }
+        return;
+    }
+    acquireNextImageRequest->responseRing = responseRing;
     acquireNextImageRequest->context = context;
     acquireNextImageRequest->swapchain = swapchain;
     acquireNextImageRequest->signalSemaphore = signalSemaphore;
@@ -512,6 +552,11 @@ void XWindowSwapchain_acquireNextImage(XWindowSwapchain* swapchain, VkContext* c
 }
 
 void XWindowSwapchain_presentImage(XWindowSwapchain* swapchain, VkContext* context, uint32_t imageIndex, VkSemaphore* waitSemaphores, uint32_t waitSemaphoreCount) {
+    if (!swapchain || imageIndex >= swapchain->imageCount) {
+        println("image present failed: invalid swapchain=%p imageIndex=%u imageCount=%u",
+                (void*)swapchain, imageIndex, swapchain ? swapchain->imageCount : 0);
+        return;
+    }
     if (swapchain->presentMode == VK_PRESENT_MODE_IMMEDIATE_KHR) {
         (*swapchain->jmethods->env)->CallVoidMethod(swapchain->jmethods->env, swapchain->jmethods->obj,
                                                     swapchain->jmethods->updateWindowContent, swapchain->windowId);
@@ -525,7 +570,14 @@ void XWindowSwapchain_presentImage(XWindowSwapchain* swapchain, VkContext* conte
     VkCommandBufferBeginInfo beginInfo = {0};
     beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    vulkanWrapper.vkBeginCommandBuffer(commandBuffer, &beginInfo);
+    VkResult result = vulkanWrapper.vkBeginCommandBuffer(commandBuffer, &beginInfo);
+    if (result != VK_SUCCESS) {
+        println("vkBeginCommandBuffer failed during present imageIndex=%u result=%d (%s)",
+                imageIndex, result, vortekVkResultString(result));
+        swapchainImage->acquired = false;
+        if (result == VK_ERROR_DEVICE_LOST) context->status = result;
+        return;
+    }
 
     VkImageCopy region = {0};
     region.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -537,7 +589,14 @@ void XWindowSwapchain_presentImage(XWindowSwapchain* swapchain, VkContext* conte
     region.extent.depth = 1;
 
     vulkanWrapper.vkCmdCopyImage(commandBuffer, swapchainImage->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, swapchain->windowImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-    vulkanWrapper.vkEndCommandBuffer(commandBuffer);
+    result = vulkanWrapper.vkEndCommandBuffer(commandBuffer);
+    if (result != VK_SUCCESS) {
+        println("vkEndCommandBuffer failed during present imageIndex=%u result=%d (%s)",
+                imageIndex, result, vortekVkResultString(result));
+        swapchainImage->acquired = false;
+        if (result == VK_ERROR_DEVICE_LOST) context->status = result;
+        return;
+    }
 
     VkSubmitInfo submitInfo = {0};
     submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
@@ -546,13 +605,20 @@ void XWindowSwapchain_presentImage(XWindowSwapchain* swapchain, VkContext* conte
     submitInfo.waitSemaphoreCount = waitSemaphoreCount;
     submitInfo.pWaitSemaphores = waitSemaphores;
 
-    VkPipelineStageFlags waitDstStageMask[waitSemaphoreCount];
+    VkPipelineStageFlags waitDstStageMask[waitSemaphoreCount > 0 ? waitSemaphoreCount : 1];
     if (waitSemaphoreCount > 0) {
-        for (int i = 0; i < waitSemaphoreCount; i++) waitDstStageMask[i] = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        for (int i = 0; i < waitSemaphoreCount; i++) waitDstStageMask[i] = VK_PIPELINE_STAGE_TRANSFER_BIT;
         submitInfo.pWaitDstStageMask = waitDstStageMask;
     }
 
-    vulkanWrapper.vkQueueSubmit(swapchain->queue, 1, &submitInfo, swapchainImage->fence);
+    result = vulkanWrapper.vkQueueSubmit(swapchain->queue, 1, &submitInfo, swapchainImage->fence);
+    if (result != VK_SUCCESS) {
+        println("vkQueueSubmit failed during present imageIndex=%u waitSemaphores=%u result=%d (%s)",
+                imageIndex, waitSemaphoreCount, result, vortekVkResultString(result));
+        swapchainImage->acquired = false;
+        if (result == VK_ERROR_DEVICE_LOST) context->status = result;
+        return;
+    }
 
     (*swapchain->jmethods->env)->CallVoidMethod(swapchain->jmethods->env, swapchain->jmethods->obj,
                                                 swapchain->jmethods->updateWindowContent, swapchain->windowId);

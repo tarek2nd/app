@@ -163,5 +163,6 @@
         <item>@string/none</item>
         <item>@string/sample</item>
         <item>@string/full</item>
+        <item>@string/verbose</item>
     </string-array>
 </resources>

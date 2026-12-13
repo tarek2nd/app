@@ -286,6 +286,10 @@ void vt_handle_vkQueueSubmit(VkContext* context) {
     }
 
     VkResult result = vulkanWrapper.vkQueueSubmit(queue, submitCount, submits, fence);
+    if (result != VK_SUCCESS) {
+        println("vkQueueSubmit failed queue=%p submitCount=%u result=%d (%s)",
+                (void*)queue, submitCount, result, vortekVkResultString(result));
+    }
     if (result == VK_ERROR_DEVICE_LOST) context->status = result;
 
     if (clientWaiting) vt_send(context->clientRing, result, NULL, 0);
@@ -297,6 +301,10 @@ void vt_handle_vkQueueWaitIdle(VkContext* context) {
     VkQueue queue = VkObject_fromId(queueId);
 
     VkResult result = vulkanWrapper.vkQueueWaitIdle(queue);
+    if (result != VK_SUCCESS) {
+        println("vkQueueWaitIdle failed queue=%p result=%d (%s)",
+                (void*)queue, result, vortekVkResultString(result));
+    }
     vt_send(context->clientRing, result, NULL, 0);
 }
 
@@ -306,6 +314,10 @@ void vt_handle_vkDeviceWaitIdle(VkContext* context) {
     VkDevice device = VkObject_fromId(deviceId);
 
     VkResult result = vulkanWrapper.vkDeviceWaitIdle(device);
+    if (result != VK_SUCCESS) {
+        println("vkDeviceWaitIdle failed device=%p result=%d (%s)",
+                (void*)device, result, vortekVkResultString(result));
+    }
     vt_send(context->clientRing, result, NULL, 0);
 }
 
@@ -1252,10 +1264,21 @@ void vt_handle_vkBeginCommandBuffer(VkContext* context) {
     vt_unserialize_vkBeginCommandBuffer((VkCommandBuffer)&commandBufferId, &beginInfo, context->inputBuffer, &context->memoryPool);
     VkCommandBuffer commandBuffer = VkObject_fromId(commandBufferId);
 
-    vulkanWrapper.vkBeginCommandBuffer(commandBuffer, &beginInfo);
+    VkResult result = vulkanWrapper.vkBeginCommandBuffer(commandBuffer, &beginInfo);
+    if (result != VK_SUCCESS) {
+        println("vkBeginCommandBuffer failed commandBuffer=%p result=%d (%s)",
+                (void*)commandBuffer, result, vortekVkResultString(result));
+        if (result == VK_ERROR_DEVICE_LOST) context->status = result;
+    }
 }
 
 void vt_handle_vkEndCommandBuffer(VkContext* context) {
+    if (context->inputBufferSize < VK_HANDLE_BYTE_COUNT) {
+        println("Vortek error: truncated vkEndCommandBuffer payload size=%d", context->inputBufferSize);
+        context->status = VK_ERROR_DEVICE_LOST;
+        return;
+    }
+
     int position = 0;
     char* inputBuffer = context->inputBuffer;
     uint64_t commandBufferId = 0;
@@ -1264,25 +1287,63 @@ void vt_handle_vkEndCommandBuffer(VkContext* context) {
     position += VK_HANDLE_BYTE_COUNT;
 
     while (position < context->inputBufferSize) {
-        int requestCode = *(int*)(inputBuffer + position + 0);
-        int size = *(int*)(inputBuffer + position + 4);
+        if (context->inputBufferSize - position < HEADER_SIZE) {
+            println("Vortek error: truncated command-buffer header offset=%d inputBytes=%d",
+                    position, context->inputBufferSize);
+            context->status = VK_ERROR_DEVICE_LOST;
+            break;
+        }
+
+        int requestCode;
+        int size;
+        memcpy(&requestCode, inputBuffer + position, sizeof(requestCode));
+        memcpy(&size, inputBuffer + position + sizeof(requestCode), sizeof(size));
+        int remainingPayload = context->inputBufferSize - position - HEADER_SIZE;
+        if (size < 0 || size > remainingPayload) {
+            println("Vortek error: invalid command-buffer payload requestCode=%d size=%d remainingBytes=%d",
+                    requestCode, size, remainingPayload);
+            context->status = VK_ERROR_DEVICE_LOST;
+            break;
+        }
 
         context->inputBuffer = inputBuffer + position + HEADER_SIZE;
         HandleRequestFunc handleRequestFunc = getHandleRequestFunc(requestCode);
 
         uint64_t traceRequestNumber;
-        if (vortekShouldTraceRequest(context, &traceRequestNumber)) {
+        bool traceRequest = vortekShouldTraceRequest(context, &traceRequestNumber);
+        uint64_t requestStartTime = context->debugLevel == VORTEK_DEBUG_VERBOSE ? nanoTime() : 0;
+        if (traceRequest) {
             println("Vortek trace #%llu source=command-buffer request=%s size=%d",
                     (unsigned long long)traceRequestNumber, requestCodeToString(requestCode), size);
+            if (context->debugLevel == VORTEK_DEBUG_VERBOSE) {
+                println("Vortek verbose begin #%llu source=command-buffer requestCode=%d inputBytes=%d deviceStatus=%d",
+                        (unsigned long long)traceRequestNumber, requestCode, size, context->status);
+            }
         }
 
-        if (handleRequestFunc) handleRequestFunc(context);
+        if (handleRequestFunc) {
+            handleRequestFunc(context);
+        }
+        else {
+            println("Vortek error: no command-buffer handler for requestCode=%d name=%s size=%d",
+                    requestCode, requestCodeToString(requestCode), size);
+        }
         context->inputBuffer = inputBuffer;
+        if (traceRequest && context->debugLevel == VORTEK_DEBUG_VERBOSE) {
+            println("Vortek verbose end #%llu source=command-buffer request=%s elapsedNs=%llu deviceStatus=%d",
+                    (unsigned long long)traceRequestNumber, requestCodeToString(requestCode),
+                    (unsigned long long)(nanoTime() - requestStartTime), context->status);
+        }
 
         position += size + HEADER_SIZE;
     }
 
-    vulkanWrapper.vkEndCommandBuffer(commandBuffer);
+    VkResult result = vulkanWrapper.vkEndCommandBuffer(commandBuffer);
+    if (result != VK_SUCCESS) {
+        println("vkEndCommandBuffer failed commandBuffer=%p result=%d (%s)",
+                (void*)commandBuffer, result, vortekVkResultString(result));
+        if (result == VK_ERROR_DEVICE_LOST) context->status = result;
+    }
 }
 
 void vt_handle_vkResetCommandBuffer(VkContext* context) {
@@ -1292,7 +1353,12 @@ void vt_handle_vkResetCommandBuffer(VkContext* context) {
     vt_unserialize_vkResetCommandBuffer((VkCommandBuffer)&commandBufferId, &flags, context->inputBuffer, &context->memoryPool);
     VkCommandBuffer commandBuffer = VkObject_fromId(commandBufferId);
 
-    vulkanWrapper.vkResetCommandBuffer(commandBuffer, flags);
+    VkResult result = vulkanWrapper.vkResetCommandBuffer(commandBuffer, flags);
+    if (result != VK_SUCCESS) {
+        println("vkResetCommandBuffer failed commandBuffer=%p flags=0x%x result=%d (%s)",
+                (void*)commandBuffer, flags, result, vortekVkResultString(result));
+        if (result == VK_ERROR_DEVICE_LOST) context->status = result;
+    }
 }
 
 void vt_handle_vkCmdBindPipeline(VkContext* context) {

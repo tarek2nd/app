@@ -20,6 +20,54 @@ static void loadJMethods(JMethods* jmethods) {
     jmethods->getGLXContextPtr = (*env)->GetMethodID(env, cls, "getGLXContextPtr", "(II)J");
 }
 
+static const char* eglErrorName(EGLint error) {
+    switch (error) {
+        case EGL_SUCCESS: return "EGL_SUCCESS";
+        case EGL_NOT_INITIALIZED: return "EGL_NOT_INITIALIZED";
+        case EGL_BAD_ACCESS: return "EGL_BAD_ACCESS";
+        case EGL_BAD_ALLOC: return "EGL_BAD_ALLOC";
+        case EGL_BAD_ATTRIBUTE: return "EGL_BAD_ATTRIBUTE";
+        case EGL_BAD_CONFIG: return "EGL_BAD_CONFIG";
+        case EGL_BAD_CONTEXT: return "EGL_BAD_CONTEXT";
+        case EGL_BAD_CURRENT_SURFACE: return "EGL_BAD_CURRENT_SURFACE";
+        case EGL_BAD_DISPLAY: return "EGL_BAD_DISPLAY";
+        case EGL_BAD_MATCH: return "EGL_BAD_MATCH";
+        case EGL_BAD_NATIVE_PIXMAP: return "EGL_BAD_NATIVE_PIXMAP";
+        case EGL_BAD_NATIVE_WINDOW: return "EGL_BAD_NATIVE_WINDOW";
+        case EGL_BAD_PARAMETER: return "EGL_BAD_PARAMETER";
+        case EGL_BAD_SURFACE: return "EGL_BAD_SURFACE";
+        default: return "EGL_UNKNOWN_ERROR";
+    }
+}
+
+static void logEglFailure(const char* operation) {
+    EGLint error = eglGetError();
+    println("Gladio EGL error operation=%s error=0x%x (%s)",
+            operation, error, eglErrorName(error));
+}
+
+static const char* glErrorName(GLenum error) {
+    switch (error) {
+        case GL_INVALID_ENUM: return "GL_INVALID_ENUM";
+        case GL_INVALID_VALUE: return "GL_INVALID_VALUE";
+        case GL_INVALID_OPERATION: return "GL_INVALID_OPERATION";
+        case GL_OUT_OF_MEMORY: return "GL_OUT_OF_MEMORY";
+        case GL_INVALID_FRAMEBUFFER_OPERATION: return "GL_INVALID_FRAMEBUFFER_OPERATION";
+        default: return "GL_UNKNOWN_ERROR";
+    }
+}
+
+static void logGlErrors(GLContext* context, short requestCode) {
+    if (!context->glxContext) return;
+    GLenum error;
+    while ((error = glGetError()) != GL_NO_ERROR) {
+        println("Gladio GL error request=%s code=0x%x (%s) clientFd=%d contextId=%d windowId=%d",
+                requestCodeToString(requestCode), error, glErrorName(error), context->clientFd,
+                context->glxContext ? context->glxContext->renderer.contextId : -1,
+                context->currentWindowId);
+    }
+}
+
 static void getWindowSize(JMethods* jmethods, int windowId, short* outWidth, short* outHeight) {
     jshortArray windowSize = (*jmethods->env)->CallObjectMethod(jmethods->env, jmethods->obj, jmethods->getWindowSize, windowId);
     jshort* windowSizePtr = (*jmethods->env)->GetShortArrayElements(jmethods->env, windowSize, 0);
@@ -170,6 +218,15 @@ static void* requestHandlerThread(void* param) {
 
     while (context->running) {
         if (!gl_recv(context->serverRing, &requestCode, &context->inputBuffer)) break;
+        uint64_t requestNumber = ++context->debugRequestCount;
+        uint64_t requestStartTime = nanoTime();
+#if IS_DEBUG_ENABLED(DEBUG_MODE_HANDLE_REQUEST)
+        println("Gladio request begin #%llu name=%s code=%d size=%d clientFd=%d contextId=%d windowId=%d",
+                (unsigned long long)requestNumber, requestCodeToString(requestCode), requestCode,
+                context->inputBuffer.size, context->clientFd,
+                context->glxContext ? context->glxContext->renderer.contextId : -1,
+                context->currentWindowId);
+#endif
 
         if (isCanDrawImmediate(requestCode)) GLRenderer_drawImmediate(currentRenderer);
 
@@ -182,18 +239,28 @@ static void* requestHandlerThread(void* param) {
 
                 if (glxContext && context->glxContext != glxContext) {
                     destroyDisplayBuffer();
-                    eglMakeCurrent(eglGetDisplay(EGL_DEFAULT_DISPLAY), EGL_NO_SURFACE, EGL_NO_SURFACE, glxContext->eglContext);
-                    context->glxContext = glxContext;
-                    currentRenderer = &glxContext->renderer;
-                    GLRenderer_resetFrameCount(currentRenderer);
+                    EGLBoolean success = eglMakeCurrent(eglGetDisplay(EGL_DEFAULT_DISPLAY), EGL_NO_SURFACE, EGL_NO_SURFACE, glxContext->eglContext);
+                    if (success) {
+                        context->glxContext = glxContext;
+                        currentRenderer = &glxContext->renderer;
+                        GLRenderer_resetFrameCount(currentRenderer);
+                    }
+                    else {
+                        logEglFailure("eglMakeCurrent(request)");
+                    }
                 }
 
-                setCurrentRenderWindow(context, windowId);
+                if (glxContext && context->glxContext == glxContext) setCurrentRenderWindow(context, windowId);
                 gl_send(context->clientRing, REQUEST_CODE_SET_CURRENT_RENDER_WINDOW, NULL, 0);
                 break;
             }
             case REQUEST_CODE_SWAP_DISPLAY_BUFFERS: {
                 int drawableId = ArrayBuffer_getInt(&context->inputBuffer);
+                if (!currentRenderer) {
+                    println("Gladio error: cannot swap buffers without a current renderer drawableId=%d", drawableId);
+                    gl_send(context->clientRing, REQUEST_CODE_SWAP_DISPLAY_BUFFERS, NULL, 0);
+                    break;
+                }
                 currentRenderer->frameCount++;
                 swapDisplayBuffers(context, drawableId);
                 gl_send(context->clientRing, REQUEST_CODE_SWAP_DISPLAY_BUFFERS, NULL, 0);
@@ -206,18 +273,31 @@ static void* requestHandlerThread(void* param) {
                 }
 
 #if IS_DEBUG_ENABLED(DEBUG_MODE_HANDLE_REQUEST)
-                println("handleRequest name=%s size=%d", requestCodeToString(requestCode), context->inputBuffer.size);
-#endif
-
+                HandleRequestFunc handleRequestFunc = getHandleRequestFunc(requestCode);
+                if (handleRequestFunc) {
+                    handleRequestFunc(context);
+                }
+                else {
+                    println("Gladio error: no handler for requestCode=%d name=%s size=%d",
+                            requestCode, requestCodeToString(requestCode), context->inputBuffer.size);
+                }
+#else
                 HandleRequestFunc handleRequestFunc = getHandleRequestFunc(requestCode);
                 if (handleRequestFunc) handleRequestFunc(context);
+#endif
                 break;
             }
         }
 
 #if IS_DEBUG_ENABLED(DEBUG_MODE_GL_ERROR)
-        GLenum error = glGetError();
-        if (error != GL_NO_ERROR) println("gladio: glError %s %x", requestCodeToString(requestCode), error);
+        logGlErrors(context, requestCode);
+#endif
+#if IS_DEBUG_ENABLED(DEBUG_MODE_HANDLE_REQUEST)
+        println("Gladio request end #%llu name=%s elapsedNs=%llu contextId=%d windowId=%d",
+                (unsigned long long)requestNumber, requestCodeToString(requestCode),
+                (unsigned long long)(nanoTime() - requestStartTime),
+                context->glxContext ? context->glxContext->renderer.contextId : -1,
+                context->currentWindowId);
 #endif
     }
 
@@ -309,29 +389,57 @@ GLXContext* createGLXContext(int contextId, GLXContext* sharedContext) {
     EGLBoolean success;
 
     EGLDisplay eglDisplay = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-    if (!eglDisplay) return NULL;
+    if (eglDisplay == EGL_NO_DISPLAY) {
+        logEglFailure("eglGetDisplay");
+        return NULL;
+    }
 
     EGLint major, minor;
     success = eglInitialize(eglDisplay, &major, &minor);
-    if (!success) return NULL;
+    if (!success) {
+        logEglFailure("eglInitialize");
+        return NULL;
+    }
 
     int numConfigs;
     EGLConfig eglConfig;
     success = eglChooseConfig(eglDisplay, confAttribList, &eglConfig, 1, &numConfigs);
-    if (!success || numConfigs != 1) return NULL;
+    if (!success || numConfigs != 1) {
+        if (!success) logEglFailure("eglChooseConfig");
+        else println("Gladio EGL error operation=eglChooseConfig configCount=%d", numConfigs);
+        return NULL;
+    }
 
     EGLContext eglContext = eglCreateContext(eglDisplay, eglConfig, sharedContext ? sharedContext->eglContext : globalEGLContext, ctxAttribList);
+    if (eglContext == EGL_NO_CONTEXT) {
+        logEglFailure("eglCreateContext");
+        return NULL;
+    }
 
     GLXContext* context = calloc(1, sizeof(GLXContext));
+    if (!context) {
+        println("Gladio context creation failed: host allocation failed contextId=%d", contextId);
+        eglDestroyContext(eglDisplay, eglContext);
+        return NULL;
+    }
     context->eglContext = eglContext;
     context->renderer.contextId = contextId;
-    GLVertexArrayObject_setBound(&context->renderer.clientState, 0);
-    GLClientState_init(&context->renderer.clientState, sharedContext ? &sharedContext->renderer.clientState : NULL);
 
     GLX_CONTEXT_LOCK();
-    eglMakeCurrent(eglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, context->eglContext);
+    success = eglMakeCurrent(eglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, context->eglContext);
+    if (!success) {
+        logEglFailure("eglMakeCurrent(create)");
+        GLX_CONTEXT_UNLOCK();
+        free(context);
+        eglDestroyContext(eglDisplay, eglContext);
+        return NULL;
+    }
+    GLVertexArrayObject_setBound(&context->renderer.clientState, 0);
+    GLClientState_init(&context->renderer.clientState, sharedContext ? &sharedContext->renderer.clientState : NULL);
     GLRenderer_initOnEGLContext(&context->renderer);
-    eglMakeCurrent(eglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    if (!eglMakeCurrent(eglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)) {
+        logEglFailure("eglMakeCurrent(release after create)");
+    }
     GLX_CONTEXT_UNLOCK();
     return context;
 }
@@ -340,9 +448,13 @@ void destroyGLXContext(GLXContext* context) {
     GLX_CONTEXT_LOCK();
     GLClientState_destroy(&context->renderer.clientState);
     EGLDisplay eglDisplay = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-    eglMakeCurrent(eglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, context->eglContext);
+    if (!eglMakeCurrent(eglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, context->eglContext)) {
+        logEglFailure("eglMakeCurrent(destroy)");
+    }
     GLRenderer_destroy(&context->renderer);
-    eglMakeCurrent(eglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    if (!eglMakeCurrent(eglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)) {
+        logEglFailure("eglMakeCurrent(release destroy)");
+    }
     GLX_CONTEXT_UNLOCK();
     eglDestroyContext(eglDisplay, context->eglContext);
 }
