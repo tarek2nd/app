@@ -39,7 +39,7 @@ public class VKD3DConfigDialog extends ContentDialog {
     }
 
     public static void setEnvVars(KeyValueSet config, EnvVars envVars) {
-        envVars.put("DXVK_LOG_LEVEL", "none");
+        if (envVars.get("DXVK_LOG_LEVEL").isEmpty()) envVars.put("DXVK_LOG_LEVEL", "warn");
         envVars.put("VKD3D_DEBUG", "none");
         envVars.put("VKD3D_CONFIG", "skip_application_workarounds,no_upload_hvv,nodxr,no_staggered_submit");
         envVars.put("DXVK_STATE_CACHE_PATH", RootFS.getDosUserCachePath());
