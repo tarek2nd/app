@@ -16,6 +16,19 @@
 static pthread_mutex_t logMutex = PTHREAD_MUTEX_INITIALIZER;
 static bool logDirectoryReady;
 static bool logPathErrorReported;
+static volatile int imageBindFailureCount;
+static volatile int bufferBindFailureCount;
+
+static bool isErrorFormat(const char* format) {
+    return strstr(format, "failed") || strstr(format, "Failed") ||
+           strstr(format, "error") || strstr(format, "Error") ||
+           strstr(format, "invalid") || strstr(format, "Invalid") ||
+           strstr(format, "unable") || strstr(format, "Unable") ||
+           strstr(format, "unavailable") || strstr(format, "Unavailable") ||
+           strstr(format, "truncated") || strstr(format, "limit reached") ||
+           strstr(format, "exceeds") || strstr(format, "No compatible") ||
+           strstr(format, "no handler") || strstr(format, "not implemented");
+}
 
 static bool ensureLogDirectory(void) {
     if (logDirectoryReady) return true;
@@ -64,6 +77,13 @@ error:
 }
 
 void vortekLog(const char* format, ...) {
+    if (!isErrorFormat(format)) return;
+
+    if (strstr(format, "vkBindImageMemory failed") &&
+        __sync_fetch_and_add(&imageBindFailureCount, 1) >= 4) return;
+    if (strstr(format, "vkBindBufferMemory failed") &&
+        __sync_fetch_and_add(&bufferBindFailureCount, 1) >= 4) return;
+
     char message[VORTEK_LOG_LINE_SIZE];
     char line[VORTEK_LOG_LINE_SIZE + 128];
     va_list args;
@@ -86,7 +106,7 @@ void vortekLog(const char* format, ...) {
     size_t safeLength = (size_t)lineLength < sizeof(line) ? (size_t)lineLength : sizeof(line) - 1;
 
     pthread_mutex_lock(&logMutex);
-    __android_log_write(ANDROID_LOG_DEBUG, VORTEK_LOG_TAG, message);
+    __android_log_write(ANDROID_LOG_ERROR, VORTEK_LOG_TAG, message);
     writeLogFile(line, safeLength);
     pthread_mutex_unlock(&logMutex);
 }

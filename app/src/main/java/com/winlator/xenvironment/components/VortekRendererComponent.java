@@ -25,11 +25,6 @@ import java.io.IOException;
 public class VortekRendererComponent extends EnvironmentComponent implements ConnectionHandler, RequestHandler {
     private static final byte REQUEST_CODE_CREATE_CONTEXT = 1;
     private static final byte REQUEST_CODE_SEND_EXTRA_DATA = 2;
-    public static final int DEBUG_LEVEL_NONE = 0;
-    public static final int DEBUG_LEVEL_SAMPLE = 1;
-    public static final int DEBUG_LEVEL_FULL = 2;
-    public static final int DEBUG_LEVEL_VERBOSE = 3;
-    public static final int DEFAULT_DEBUG_LEVEL = DEBUG_LEVEL_FULL;
     public static final short IMAGE_CACHE_SIZE = 256;
     public static final int VK_MAX_VERSION = GPUHelper.vkMakeVersion(1, 3, 128);
     private final XServer xServer;
@@ -51,7 +46,6 @@ public class VortekRendererComponent extends EnvironmentComponent implements Con
         public String[] exposedDeviceExtensions = null;
         public String libvulkanPath = null;
         public boolean asyncPipelineCreation = true;
-        public int debugLevel = DEFAULT_DEBUG_LEVEL;
 
         public static Options fromKeyValueSet(Context context, KeyValueSet config) {
             if (config == null || config.isEmpty()) return new Options();
@@ -74,10 +68,6 @@ public class VortekRendererComponent extends EnvironmentComponent implements Con
             options.presentMode = (byte)config.getInt("presentMode", VortekConfigDialog.DEFAULT_PRESENT_MODE.ordinal());
             options.maxFramerate = (short)config.getInt("framerate");
             options.asyncPipelineCreation = config.getBoolean("asyncPipelineCreation");
-            options.debugLevel = config.getInt("debugLevel", DEFAULT_DEBUG_LEVEL);
-            if (options.debugLevel < DEBUG_LEVEL_NONE || options.debugLevel > DEBUG_LEVEL_VERBOSE) {
-                options.debugLevel = DEFAULT_DEBUG_LEVEL;
-            }
 
             String adrenotoolsDriver = config.get("adrenotoolsDriver");
             options.libvulkanPath = GeneralComponents.getDefinitivePath(GeneralComponents.Type.ADRENOTOOLS_DRIVER, context, adrenotoolsDriver);

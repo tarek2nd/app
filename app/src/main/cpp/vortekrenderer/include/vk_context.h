@@ -19,8 +19,6 @@ typedef struct VkContext {
     uint8_t presentMode;
     uint16_t maxFramerate;
     bool asyncPipelineCreation;
-    int debugLevel;
-    uint64_t debugRequestCount;
 
     bool hasExternalMemoryFd;
     bool hasExternalMemoryDMABuf;
@@ -65,6 +63,5 @@ typedef struct ExtraDataRequest {
 extern VkContext* createVkContext(JNIEnv *env, jobject obj, int clientFd, jobject options);
 extern void destroyVkContext(JNIEnv *env, VkContext* context);
 extern bool handleExtraDataRequest(VkContext* context, uint16_t requestId, int requestLength);
-extern bool vortekShouldTraceRequest(VkContext* context, uint64_t* requestNumber);
 
 #endif

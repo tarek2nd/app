@@ -72,20 +72,6 @@ static void* requestHandlerThread(void* param) {
             vt_send(context->clientRing, pipeline ? VK_SUCCESS : VK_NOT_READY, &pipelineId, sizeof(uint64_t));
         }
         else {
-            uint64_t traceRequestNumber;
-            bool traceRequest = vortekShouldTraceRequest(context, &traceRequestNumber);
-            uint64_t requestStartTime = context->debugLevel == VORTEK_DEBUG_VERBOSE ? nanoTime() : 0;
-            if (traceRequest) {
-                println("Vortek trace #%llu source=server request=%s size=%d",
-                        (unsigned long long)traceRequestNumber, requestCodeToString(requestCode),
-                        context->inputBufferSize);
-                if (context->debugLevel == VORTEK_DEBUG_VERBOSE) {
-                    println("Vortek verbose begin #%llu requestCode=%d inputBytes=%d deviceStatus=%d",
-                            (unsigned long long)traceRequestNumber, requestCode,
-                            context->inputBufferSize, context->status);
-                }
-            }
-
             HandleRequestFunc handleRequestFunc = getHandleRequestFunc(requestCode);
             if (handleRequestFunc) {
                 handleRequestFunc(context);
@@ -93,11 +79,6 @@ static void* requestHandlerThread(void* param) {
             else {
                 println("Vortek error: no handler for requestCode=%d name=%s inputBytes=%d",
                         requestCode, requestCodeToString(requestCode), context->inputBufferSize);
-            }
-            if (traceRequest && context->debugLevel == VORTEK_DEBUG_VERBOSE) {
-                println("Vortek verbose end #%llu request=%s elapsedNs=%llu deviceStatus=%d",
-                        (unsigned long long)traceRequestNumber, requestCodeToString(requestCode),
-                        (unsigned long long)(nanoTime() - requestStartTime), context->status);
             }
         }
 
@@ -214,15 +195,10 @@ VkContext* createVkContext(JNIEnv* env, jobject obj, int clientFd, jobject optio
     context->exposedDeviceExtensions = jstringArrayToCharArray(env, exposedDeviceExtensions);
     context->maxFramerate = getJFieldByName(env, options, "maxFramerate", "S").s;
     context->asyncPipelineCreation = getJFieldByName(env, options, "asyncPipelineCreation", "Z").b;
-    context->debugLevel = getJFieldByName(env, options, "debugLevel", "I").i;
-    if (context->debugLevel < VORTEK_DEBUG_NONE || context->debugLevel > VORTEK_DEBUG_VERBOSE) {
-        context->debugLevel = VORTEK_DEBUG_FULL;
-    }
-    println("Vortek options: vkMaxVersion=%d maxDeviceMemory=%d imageCacheSize=%d resourceMemoryType=%u presentMode=%u maxFramerate=%u asyncPipelineCreation=%d debugLevel=%d exposedExtensions=%d",
+    println("Vortek options: vkMaxVersion=%d maxDeviceMemory=%d imageCacheSize=%d resourceMemoryType=%u presentMode=%u maxFramerate=%u asyncPipelineCreation=%d exposedExtensions=%d",
             context->vkMaxVersion, context->maxDeviceMemory, context->imageCacheSize,
             context->resourceMemoryType, context->presentMode, context->maxFramerate,
-            context->asyncPipelineCreation, context->debugLevel,
-            context->exposedDeviceExtensions ? context->exposedDeviceExtensions->size : 0);
+            context->asyncPipelineCreation, context->exposedDeviceExtensions ? context->exposedDeviceExtensions->size : 0);
 
     if (context->maxFramerate > 0) context->presentMode = indexOfPresentMode(VK_PRESENT_MODE_FIFO_KHR);
     if (context->presentMode == indexOfPresentMode(VK_PRESENT_MODE_FIFO_KHR) && context->maxFramerate == 0) {
@@ -250,15 +226,6 @@ VkContext* createVkContext(JNIEnv* env, jobject obj, int clientFd, jobject optio
     }
 
     return context;
-}
-
-bool vortekShouldTraceRequest(VkContext* context, uint64_t* requestNumber) {
-    if (context->debugLevel == VORTEK_DEBUG_NONE) return false;
-    uint64_t currentRequest = ++context->debugRequestCount;
-    if (requestNumber) *requestNumber = currentRequest;
-    if (context->debugLevel >= VORTEK_DEBUG_FULL) return true;
-    return context->debugLevel == VORTEK_DEBUG_SAMPLE &&
-            currentRequest % VORTEK_DEBUG_SAMPLE_INTERVAL == 0;
 }
 
 void destroyVkContext(JNIEnv* env, VkContext* context) {

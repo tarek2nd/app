@@ -119,23 +119,6 @@
             android:id="@+id/SImageCacheSize"
             android:entries="@array/image_cache_size_entries" />
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/vortek_debug_level" />
-
-        <Spinner
-            style="@style/ComboBox"
-            android:id="@+id/SDebugLevel"
-            android:layout_width="match_parent"
-            android:entries="@array/vortek_debug_level_entries" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/vortek_debug_level_help"
-            android:textSize="12sp" />
-
         <CheckBox
             android:id="@+id/CBAsyncPipelineCreation"
             android:layout_width="wrap_content"

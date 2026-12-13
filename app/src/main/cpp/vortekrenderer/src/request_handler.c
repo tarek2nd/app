@@ -1324,18 +1324,6 @@ void vt_handle_vkEndCommandBuffer(VkContext* context) {
         context->inputBuffer = inputBuffer + position + HEADER_SIZE;
         HandleRequestFunc handleRequestFunc = getHandleRequestFunc(requestCode);
 
-        uint64_t traceRequestNumber;
-        bool traceRequest = vortekShouldTraceRequest(context, &traceRequestNumber);
-        uint64_t requestStartTime = context->debugLevel == VORTEK_DEBUG_VERBOSE ? nanoTime() : 0;
-        if (traceRequest) {
-            println("Vortek trace #%llu source=command-buffer request=%s size=%d",
-                    (unsigned long long)traceRequestNumber, requestCodeToString(requestCode), size);
-            if (context->debugLevel == VORTEK_DEBUG_VERBOSE) {
-                println("Vortek verbose begin #%llu source=command-buffer requestCode=%d inputBytes=%d deviceStatus=%d",
-                        (unsigned long long)traceRequestNumber, requestCode, size, context->status);
-            }
-        }
-
         if (handleRequestFunc) {
             handleRequestFunc(context);
         }
@@ -1344,11 +1332,6 @@ void vt_handle_vkEndCommandBuffer(VkContext* context) {
                     requestCode, requestCodeToString(requestCode), size);
         }
         context->inputBuffer = inputBuffer;
-        if (traceRequest && context->debugLevel == VORTEK_DEBUG_VERBOSE) {
-            println("Vortek verbose end #%llu source=command-buffer request=%s elapsedNs=%llu deviceStatus=%d",
-                    (unsigned long long)traceRequestNumber, requestCodeToString(requestCode),
-                    (unsigned long long)(nanoTime() - requestStartTime), context->status);
-        }
 
         position += size + HEADER_SIZE;
     }
