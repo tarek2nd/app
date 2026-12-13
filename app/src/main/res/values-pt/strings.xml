@@ -302,5 +302,8 @@
     <string name="save_mem_on_run_from_steam">Economize memória ao executar a partir do Steam</string>
     <string name="present_mode">Modo de Apresentação</string>
     <string name="async_pipeline_creation">Criação de pipeline assíncrono</string>
+    <string name="vortek_debug_level">Registro de depuração do Vortek</string>
+    <string name="vortek_debug_level_help">Amostra registra uma a cada 100 solicitações Vulkan; Completo registra todas.</string>
+    <string name="sample">Amostra</string>
     <string name="file_location">Local do Arquivo</string>
 </resources>

@@ -72,9 +72,12 @@ static void* requestHandlerThread(void* param) {
             vt_send(context->clientRing, pipeline ? VK_SUCCESS : VK_NOT_READY, &pipelineId, sizeof(uint64_t));
         }
         else {
-#if VORTEK_TRACE_REQUESTS
-            println("handleRequest name=%s size=%d", requestCodeToString(requestCode), context->inputBufferSize);
-#endif
+            uint64_t traceRequestNumber;
+            if (vortekShouldTraceRequest(context, &traceRequestNumber)) {
+                println("Vortek trace #%llu source=server request=%s size=%d",
+                        (unsigned long long)traceRequestNumber, requestCodeToString(requestCode),
+                        context->inputBufferSize);
+            }
 
             HandleRequestFunc handleRequestFunc = getHandleRequestFunc(requestCode);
             if (handleRequestFunc) handleRequestFunc(context);
@@ -193,10 +196,14 @@ VkContext* createVkContext(JNIEnv* env, jobject obj, int clientFd, jobject optio
     context->exposedDeviceExtensions = jstringArrayToCharArray(env, exposedDeviceExtensions);
     context->maxFramerate = getJFieldByName(env, options, "maxFramerate", "S").s;
     context->asyncPipelineCreation = getJFieldByName(env, options, "asyncPipelineCreation", "Z").b;
-    println("Vortek options: vkMaxVersion=%d maxDeviceMemory=%d imageCacheSize=%d resourceMemoryType=%u presentMode=%u maxFramerate=%u asyncPipelineCreation=%d exposedExtensions=%d",
+    context->debugLevel = getJFieldByName(env, options, "debugLevel", "I").i;
+    if (context->debugLevel < VORTEK_DEBUG_NONE || context->debugLevel > VORTEK_DEBUG_FULL) {
+        context->debugLevel = VORTEK_DEBUG_FULL;
+    }
+    println("Vortek options: vkMaxVersion=%d maxDeviceMemory=%d imageCacheSize=%d resourceMemoryType=%u presentMode=%u maxFramerate=%u asyncPipelineCreation=%d debugLevel=%d exposedExtensions=%d",
             context->vkMaxVersion, context->maxDeviceMemory, context->imageCacheSize,
             context->resourceMemoryType, context->presentMode, context->maxFramerate,
-            context->asyncPipelineCreation,
+            context->asyncPipelineCreation, context->debugLevel,
             context->exposedDeviceExtensions ? context->exposedDeviceExtensions->size : 0);
 
     if (context->maxFramerate > 0) context->presentMode = indexOfPresentMode(VK_PRESENT_MODE_FIFO_KHR);
@@ -225,6 +232,15 @@ VkContext* createVkContext(JNIEnv* env, jobject obj, int clientFd, jobject optio
     }
 
     return context;
+}
+
+bool vortekShouldTraceRequest(VkContext* context, uint64_t* requestNumber) {
+    if (context->debugLevel == VORTEK_DEBUG_NONE) return false;
+    uint64_t currentRequest = ++context->debugRequestCount;
+    if (requestNumber) *requestNumber = currentRequest;
+    if (context->debugLevel == VORTEK_DEBUG_FULL) return true;
+    return context->debugLevel == VORTEK_DEBUG_SAMPLE &&
+            currentRequest % VORTEK_DEBUG_SAMPLE_INTERVAL == 0;
 }
 
 void destroyVkContext(JNIEnv* env, VkContext* context) {

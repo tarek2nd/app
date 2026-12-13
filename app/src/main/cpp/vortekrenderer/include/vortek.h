@@ -2,9 +2,10 @@
 #define DEVICE_NAME "Vortek (%s)"
 #define ENABLE_VALIDATION_LAYER 0 // FIXME set to 0 and remove libVkLayer_khronos_validation.so from jniLibs
 #define DEBUG_MODE 1
-#ifndef VORTEK_TRACE_REQUESTS
-#define VORTEK_TRACE_REQUESTS 0
-#endif
+#define VORTEK_DEBUG_NONE 0
+#define VORTEK_DEBUG_SAMPLE 1
+#define VORTEK_DEBUG_FULL 2
+#define VORTEK_DEBUG_SAMPLE_INTERVAL 100
 #define MEMORY_POOL_MAX_SIZE 65536
 #define SERVER_RING_BUFFER_SIZE 4194304
 #define CLIENT_RING_BUFFER_SIZE 262144

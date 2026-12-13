@@ -159,4 +159,9 @@
         <item>mailbox</item>
         <item>fifo</item>
     </string-array>
+    <string-array name="vortek_debug_level_entries">
+        <item>@string/none</item>
+        <item>@string/sample</item>
+        <item>@string/full</item>
+    </string-array>
 </resources>

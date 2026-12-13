@@ -32,6 +32,7 @@ public class VortekConfigDialog extends ContentDialog {
         final MultiSelectionComboBox mscbExposedExtensions = findViewById(R.id.MSCBExposedExtensions);
         final Spinner sPresentMode = findViewById(R.id.SPresentMode);
         final Spinner sFramerate = findViewById(R.id.SFramerate);
+        final Spinner sDebugLevel = findViewById(R.id.SDebugLevel);
         final CheckBox cbAsyncPipelineCreation = findViewById(R.id.CBAsyncPipelineCreation);
 
         final String[] deviceExtensions = GPUHelper.vkGetDeviceExtensions();
@@ -61,6 +62,11 @@ public class VortekConfigDialog extends ContentDialog {
         sResourceMemoryType.setSelection(config.getInt("resourceMemoryType"));
         sPresentMode.setSelection(config.getInt("presentMode", DEFAULT_PRESENT_MODE.ordinal()), false);
         AppUtils.setSpinnerSelectionFromIdentifier(sFramerate, config.get("framerate", "0"));
+        int debugLevel = config.getInt("debugLevel", VortekRendererComponent.DEFAULT_DEBUG_LEVEL);
+        if (debugLevel < VortekRendererComponent.DEBUG_LEVEL_NONE || debugLevel > VortekRendererComponent.DEBUG_LEVEL_FULL) {
+            debugLevel = VortekRendererComponent.DEFAULT_DEBUG_LEVEL;
+        }
+        sDebugLevel.setSelection(debugLevel, false);
         cbAsyncPipelineCreation.setChecked(config.getBoolean("asyncPipelineCreation"));
 
         setOnConfirmCallback(() -> {
@@ -72,6 +78,7 @@ public class VortekConfigDialog extends ContentDialog {
             newConfig.put("resourceMemoryType", sResourceMemoryType.getSelectedItemPosition());
             newConfig.put("presentMode", sPresentMode.getSelectedItemPosition());
             newConfig.put("framerate", StringUtils.parseNumber(sFramerate.getSelectedItem()));
+            newConfig.put("debugLevel", sDebugLevel.getSelectedItemPosition());
             newConfig.put("asyncPipelineCreation", cbAsyncPipelineCreation.isChecked());
 
             String[] selectedItems = mscbExposedExtensions.getSelectedItems();
@@ -89,7 +96,12 @@ public class VortekConfigDialog extends ContentDialog {
         if (!oldGraphicsDriverConfig.equals(newGraphicsDriverConfig)) {
             String oldAdrenotoolsDriver = (new KeyValueSet(oldGraphicsDriverConfig)).get("adrenotoolsDriver");
             String newAdrenotoolsDriver = (new KeyValueSet(newGraphicsDriverConfig)).get("adrenotoolsDriver");
-            return !oldAdrenotoolsDriver.isEmpty() && !newAdrenotoolsDriver.isEmpty() && !newAdrenotoolsDriver.equals(oldAdrenotoolsDriver);
+            KeyValueSet oldConfig = new KeyValueSet(oldGraphicsDriverConfig);
+            KeyValueSet newConfig = new KeyValueSet(newGraphicsDriverConfig);
+            boolean adrenotoolsChanged = !oldAdrenotoolsDriver.isEmpty() && !newAdrenotoolsDriver.isEmpty() && !newAdrenotoolsDriver.equals(oldAdrenotoolsDriver);
+            boolean debugLevelChanged = oldConfig.getInt("debugLevel", VortekRendererComponent.DEFAULT_DEBUG_LEVEL) !=
+                    newConfig.getInt("debugLevel", VortekRendererComponent.DEFAULT_DEBUG_LEVEL);
+            return adrenotoolsChanged || debugLevelChanged;
         }
         else return false;
     }
